@@ -1535,7 +1535,7 @@ NX.loadAllSearch = async function () {
     }
     if (res.totalPages) state._searchTotalPages = res.totalPages;
     if (res.totalRows) state._searchTotalRows = res.totalRows;
-    state._searchError = res.pageKind === 'unknown' ? '教务返回异常页（已自动重进未果，WebVPN 会话已失效）——请退出 WebVPN 重新登录' : '';
+    state._searchError = res.pageKind === 'unknown' ? res.msg : '';
   } catch (e) {
     console.warn(NX.TAG, 'load all:', e);
   }
@@ -1693,9 +1693,7 @@ NX.runServerSearch = async function () {
           // 捕捉不完整（OneTHU 同款）：已加载 < 服务端总数 → 尾部页未探测，
           // 分页条出「加载全部」补齐入口
           state._searchIncomplete = queryMode && !!(res.totalRows && (res.rows || []).length < res.totalRows);
-          state._searchError = res.pageKind === 'unknown'
-            ? '教务返回异常页' + (res.htmlHead ? '（' + String(res.htmlHead).slice(0, 80) + '…）' : '') + '（已自动重进未果）——请退出 WebVPN 重新登录'
-            : (res.pageKind === 'empty' ? '' : '');
+          state._searchError = res.pageKind === 'unknown' ? res.msg : '';
         }
       } catch (e) {
         console.warn(NX.TAG, 'server search scheduled:', e);

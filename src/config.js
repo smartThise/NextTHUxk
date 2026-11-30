@@ -118,20 +118,12 @@ NX._fetchRaw = async function (url, opts = {}) {
   return NX.decodeBest(buf, url);
 };
 
-// WebVPN 票据自愈（OneTHU proxyZhjwxkApi 死页自愈语义回移；用户实录：学生
-// 已登录仍吃 __vpn_hostname_data 壳页——旧提示「退出重新登录」是误诊）。
-// 主 WebVPN 会话活着但 wengine_vpn_ticket 过期时，请求被 302 到壳页；
-// 重进一次教务入口根（BASE）即自动换票，无需退出登录。60s 冷却防循环。
+// WebVPN 也会把代理脚本注入正常课程页。仅对确认为空壳的读取请求重试。
 NX.fetchPage = async function (url, opts = {}) {
   const html = await NX._fetchRaw(url, opts);
-  // SSO 登录页（#38）：主会话真没了，换票救不了——直接透传给上层
-  // （serverSearch 会给「重新登录 WebVPN」的明确指引），不白跑重进。
-  if (NX.isSsoLoginHtml && NX.isSsoLoginHtml(html)) return html;
-  const shell = html && (html.includes('__vpn_hostname_data') || html.includes('__vpn_app_hostname_data'));
-  if (shell && NX.isXkDeadHtml && NX.reenterZhjwxk) {
-    if (await NX.reenterZhjwxk()) {
-      try { return await NX._fetchRaw(url, opts); } catch (e2) { console.warn(NX.TAG, 'webvpn 换票后重试仍失败，保留壳页给上层诊断', e2); }
-    }
+  if (NX.state.isWebvpn && (opts.method || 'GET').toUpperCase() === 'GET'
+      && !NX.isSsoLoginHtml(html) && NX.isVpnShell(html) && await NX.reenterZhjwxk()) {
+    return NX._fetchRaw(url, opts);
   }
   return html;
 };
