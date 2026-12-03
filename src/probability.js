@@ -40,11 +40,11 @@ NX.volColor = function (course) {
   const occ = NX.occupancyOf(course);
   const cap = occ.cap;
   const applied = occ.applied;
-  if (!cap || cap === 0) return { level: 'unknown', color: '#9aa1ac', bg: 'rgba(154,161,172,.08)', pct: 0 };
+  if (!cap || cap === 0) return { level: 'unknown', color: '#8c8c86', bg: 'rgba(140,140,134,.09)', pct: 0 };
   const ratio = applied / cap;
-  if (ratio <= 0.8) return { level: 'easy', color: '#07c160', bg: 'rgba(7,193,96,.1)', pct: Math.min(ratio * 100, 100) };
-  if (ratio <= 1.2) return { level: 'medium', color: '#ff9f1a', bg: 'rgba(255,159,26,.1)', pct: Math.min(ratio * 100, 100) };
-  return { level: 'hard', color: '#ee4d4d', bg: 'rgba(238,77,77,.1)', pct: Math.min(ratio * 100, 100) };
+  if (ratio <= 0.8) return { level: 'easy', color: '#137347', bg: 'rgba(22,163,74,.095)', pct: Math.min(ratio * 100, 100) };
+  if (ratio <= 1.2) return { level: 'medium', color: '#9a5b08', bg: 'rgba(217,119,6,.105)', pct: Math.min(ratio * 100, 100) };
+  return { level: 'hard', color: '#b42332', bg: 'rgba(220,38,38,.09)', pct: Math.min(ratio * 100, 100) };
 };
 
 NX.parseVolArr = function (s) {
@@ -73,14 +73,14 @@ NX.parseVolArr = function (s) {
 
 NX.calcProb = function (course, flag, zy) {
   const cap = parseInt(course.volCapacity || course.capacity || 0, 10) || 0;
-  if (!cap) return { prob: -1, label: '无数据', color: '#9aa1ac' };
+  if (!cap) return { prob: -1, label: '无数据', color: '#8c8c86' };
 
   const zyIdx = zy - 1;
 
   // 体育：独立级联，只看体育志愿
   if (flag === 'ty') {
     const vols = NX.parseVolArr(course.volSports);
-    if (!vols) return { prob: -1, label: '无数据', color: '#9aa1ac' };
+    if (!vols) return { prob: -1, label: '无数据', color: '#8c8c86' };
     let rem = cap;
     for (let i = 0; i < zyIdx; i++) rem -= vols[i];
     return NX.probResult(rem, vols[zyIdx]);
@@ -123,24 +123,24 @@ NX.calcProb = function (course, flag, zy) {
     for (let i = 0; i < 3; i++) rem -= rxV[i];
   }
 
-  return { prob: -1, label: '无数据', color: '#9aa1ac' };
+  return { prob: -1, label: '无数据', color: '#8c8c86' };
 };
 
 NX.probResult = function (rem, applicants) {
   if (!Number.isFinite(rem) || !Number.isFinite(applicants)) {
-    return { prob: -1, label: '无数据', percentLabel: '无数据', ratioLabel: '无数据', color: '#9aa1ac' };
+    return { prob: -1, label: '无数据', percentLabel: '无数据', ratioLabel: '无数据', color: '#8c8c86' };
   }
   const remShown = Math.max(0, Math.round(rem));
   const applicantsShown = Math.max(0, Math.round(applicants));
   // 比例标签 = 人数/名额（「2/5」=2人抢5位；用户实锤：与占用条 已选/容量
   // 同向。旧版 剩余/人数「5/2」在卡片上和上面的 2/5 并排，读起来像搞反了）
-  if (rem <= 0) return { prob: 0, label: '0%', percentLabel: '0%', ratioLabel: applicantsShown + '/' + remShown, color: '#ee4d4d' };
+  if (rem <= 0) return { prob: 0, label: '0%', percentLabel: '0%', ratioLabel: applicantsShown + '/' + remShown, color: '#b42332' };
   const prob = applicants === 0 ? 1 : Math.min(1, rem / applicants);
-  if (!Number.isFinite(prob)) return { prob: -1, label: '无数据', percentLabel: '无数据', ratioLabel: '无数据', color: '#9aa1ac' };
+  if (!Number.isFinite(prob)) return { prob: -1, label: '无数据', percentLabel: '无数据', ratioLabel: '无数据', color: '#8c8c86' };
   let color;
-  if (prob >= 0.8) color = '#07c160';
-  else if (prob >= 0.5) color = '#ff9f1a';
-  else color = '#ee4d4d';
+  if (prob >= 0.8) color = '#137347';
+  else if (prob >= 0.5) color = '#9a5b08';
+  else color = '#b42332';
   const percentLabel = Math.round(prob * 100) + '%';
   const ratioLabel = applicantsShown + '/' + remShown;   // 人数/名额，见上
   return { prob, label: percentLabel, percentLabel, ratioLabel, color };
@@ -151,10 +151,10 @@ NX.flagName = function (flag) {
 };
 
 NX.probBg = function (color) {
-  if (color === '#07c160') return 'rgba(7,193,96,.14)';
-  if (color === '#ff9f1a') return 'rgba(255,159,26,.14)';
-  if (color === '#ee4d4d') return 'rgba(238,77,77,.14)';
-  return 'rgba(154,161,172,.12)';
+  if (color === '#137347') return 'rgba(22,163,74,.10)';
+  if (color === '#9a5b08') return 'rgba(217,119,6,.11)';
+  if (color === '#b42332') return 'rgba(220,38,38,.095)';
+  return 'rgba(140,140,134,.10)';
 };
 
 NX.currentProbMeta = function (course, flag, zy) {
@@ -180,16 +180,16 @@ NX.currentProbLine = function (course, flag, zy) {
 NX.fullProbGrid = function (courseOrAc, bf) {
   // 显示侧全开（用户十六报拍板）：志愿统计本就是全校公开数据（教务志愿
   // 查询页人人可看）——必修/限选/任选 三行永远全显，非池内课也能看别
-  // 人的竞争；体育课走体育志愿单行。提交身份下拉仍是池子语义（教务
-  // 不收池外必修），只是纯展示不再收窄。
+  // 人的竞争；体育课走体育志愿单行。采用 OneTHU 整齐对齐的 3×3 概率矩阵。
   const aFlags = NX.isSportsCourse(courseOrAc) ? ['ty'] : ['bx', 'xx', 'rx'];
-  const rows = [];
+  const cellsHtml = [
+    '<span class="nx-pm-h">属性</span>',
+    '<span class="nx-pm-h">1志愿</span>',
+    '<span class="nx-pm-h">2志愿</span>',
+    '<span class="nx-pm-h">3志愿</span>',
+  ];
+  let priNote = '';
   for (const f of aFlags) {
-    const cells = [];
-    // #39 任选优先档：任选志愿串 (N) 前缀 = 优先任选志愿人数，是独立于
-    // 1/2/3 的第 0 档（submitCourse is_zyrxk=1 走的就是它）。此前网格
-    // 只有三档，用户走优先通道却只能看到 1/2/3 志愿概率 → 「未能区分
-    // 任选优先和任选」。优先档概率 = 级联扣完 bx/xx 后的余量 / N。
     if (f === 'rx') {
       const rxV = NX.parseVolArr(courseOrAc.volOptional);
       const pri = rxV && rxV.priority;
@@ -201,18 +201,17 @@ NX.fullProbGrid = function (courseOrAc, bf) {
         if (bxV) for (let i = 0; i < 3; i++) rem -= bxV[i];
         if (xxV) for (let i = 0; i < 3; i++) rem -= xxV[i];
         const p = NX.probResult(rem, pri);
-        cells.push('<span style="color:' + p.color + ';font-weight:700">优先:' + p.label + '</span>');
+        const priCls = p.prob < 0 ? ' is-muted' : p.prob >= 0.8 ? ' is-hi' : p.prob >= 0.5 ? ' is-mid' : ' is-low';
+        priNote = '<div class="nx-pm-pri">任选优先志愿：<strong class="nx-pm-val' + priCls + '">' + p.label + '</strong>' + (p.ratioLabel && p.ratioLabel !== '无数据' ? ' <span>(' + p.ratioLabel + ')</span>' : '') + '</div>';
       }
     }
+    cellsHtml.push('<span class="nx-pm-flag">' + NX.flagName(f) + '</span>');
     for (let z = 1; z <= 3; z++) {
       const p = NX.calcProb(courseOrAc, f, z);
-      if (p.prob >= 0) {
-        cells.push('<span style="color:' + p.color + ';font-weight:600">' + z + '志愿:' + p.label + '</span>');
-      } else {
-        cells.push('<span style="color:#9aa1ac">' + z + '志愿:' + p.label + '</span>');
-      }
+      const toneCls = p.prob < 0 ? ' is-muted' : p.prob >= 0.8 ? ' is-hi' : p.prob >= 0.5 ? ' is-mid' : ' is-low';
+      const title = p.prob >= 0 && p.ratioLabel ? (p.label + ' · ' + p.ratioLabel) : p.label;
+      cellsHtml.push('<span class="nx-pm-val' + toneCls + '" title="' + NX.esc(title) + '">' + (p.prob >= 0 ? p.label : '—') + '</span>');
     }
-    rows.push('<span style="color:#9aa1ac;font-size:9px">' + NX.flagName(f) + '</span> ' + cells.join(' '));
   }
-  return rows.length ? '<div style="margin-top:3px;line-height:1.4;font-size:9px">' + rows.join('<br>') + '</div>' : '';
+  return '<div class="nx-prob-matrix">' + cellsHtml.join('') + '</div>' + priNote;
 };

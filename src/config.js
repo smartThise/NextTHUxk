@@ -12,8 +12,8 @@ NX.SP = 'nextthuxk_';
 NX.DATA_VER = 6;
 // 版本单源：直接读 manifest（双版本源实录——v2.0.1 只改了 manifest 没改这里，
 // 运行时自报 2.0.0，cmpVer('2.0.1','2.0.0')>0 → 已装 2.0.1 仍永远提示更新）
-NX.CUR_VER = (NX.browser.runtime && NX.browser.runtime.getManifest) ? NX.browser.runtime.getManifest().version : '2.3.0';
-NX.BUILD = 'v2.3.0';   // 构建标记：面板+启动日志可见，防「页面刷新了但扩展没刷新」的旧构建疑案
+NX.CUR_VER = (NX.browser.runtime && NX.browser.runtime.getManifest) ? NX.browser.runtime.getManifest().version : '2.4.0';
+NX.BUILD = 'v2.4.0';   // 构建标记：面板+启动日志可见，防「页面刷新了但扩展没刷新」的旧构建疑案
 NX.DANGEROUS_VERS = ['1.0.1','1.0.2','1.0.3','1.1.2','1.2.0'];
 NX.ZY_LIMITS = {
   bx: [[1,1],[2,2],[3,Infinity]], // 必修：1志愿1门, 2志愿2门, 3志愿无限
@@ -413,4 +413,81 @@ NX.lc = function (s) {
 NX.lastDigitCredits = function (code) {
   const s = String(code || '');
   return /^\d+$/.test(s) ? (parseInt(s.slice(-1), 10) || 0) : null;
+};
+
+// ─── OneTHU 同款学期自动定位 & 学期选项表 ───────────────────────
+// 与 OneTHU packages/core/src/zhjwxk/client.ts semesterFromDate 保持一致：
+// 选课发生在学期开始前：8 月起即视为新学年秋季学期，1 月仍属上年秋季，2-7 月为春季。
+NX.semesterFromDate = function (now) {
+  const d = now instanceof Date ? now : new Date();
+  const y = d.getFullYear();
+  const m = d.getMonth() + 1;
+  if (m >= 8) return y + '-' + (y + 1) + '-1';
+  if (m === 1) return (y - 1) + '-' + y + '-1';
+  return (y - 1) + '-' + y + '-2';
+};
+
+NX.isValidSemester = function (s) {
+  const m = /^(\d{4})-(\d{4})-([123])$/.exec(String(s || '').trim());
+  return !!m && Number(m[2]) === Number(m[1]) + 1;
+};
+
+NX.compareSemester = function (a, b) {
+  const pa = /^(\d{4})-(\d{4})-([123])$/.exec(String(a || ''));
+  const pb = /^(\d{4})-(\d{4})-([123])$/.exec(String(b || ''));
+  if (!pa || !pb) return String(a || '').localeCompare(String(b || ''));
+  const na = Number(pa[1]) * 10 + Number(pa[3]);
+  const nb = Number(pb[1]) * 10 + Number(pb[3]);
+  return na - nb;
+};
+
+// 从 URL / 页面 HTML / xklogin 响应中提取最新有效学期（优先 p_xnxq= 参数，多值取最新）
+NX.extractLatestSemester = function (text) {
+  if (!text) return '';
+  const src = String(text);
+  const pickMax = re => {
+    let best = '';
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      const cand = m[1];
+      if (!NX.isValidSemester(cand)) continue;
+      if (!best || NX.compareSemester(cand, best) > 0) best = cand;
+    }
+    return best;
+  };
+  return pickMax(/p_xnxq=(20\d{2}-20\d{2}-[123])/gi) || pickMax(/\b(20\d{2}-20\d{2}-[123])\b/g);
+};
+
+// 生成 OneTHU 同款学期选项：当前最新 + 往后 2 个学期（提前开选）+ 往回 6 个学期
+NX.buildSemesterOptions = function (baseSem, selectedSem) {
+  const cur = NX.isValidSemester(baseSem) ? baseSem : NX.semesterFromDate();
+  const m = /^(\d{4})-(\d{4})-([123])$/.exec(cur);
+  const seasonName = s => (s === 1 ? '秋' : s === 2 ? '春' : '夏');
+  const seen = new Set();
+  const opts = [];
+  const pushOpt = (val, label) => {
+    if (!val || seen.has(val)) return;
+    seen.add(val);
+    opts.push({ value: val, label });
+  };
+  if (m) {
+    const y0 = Number(m[1]);
+    const s0 = Number(m[3]);
+    pushOpt(cur, cur + ' (' + seasonName(s0) + ' · 最新)');
+    const at = delta => {
+      const n = y0 * 3 + (s0 - 1) + delta;
+      const y = Math.floor(n / 3);
+      const s = (n % 3) + 1;
+      const v = y + '-' + (y + 1) + '-' + s;
+      return { value: v, label: v + ' (' + seasonName(s) + ')' };
+    };
+    for (let i = 1; i <= 2; i++) { const o = at(i); pushOpt(o.value, o.label); }
+    for (let i = 1; i <= 6; i++) { const o = at(-i); pushOpt(o.value, o.label); }
+  } else {
+    pushOpt(cur, cur);
+  }
+  if (selectedSem && !seen.has(selectedSem)) {
+    opts.unshift({ value: selectedSem, label: selectedSem });
+  }
+  return opts;
 };

@@ -5,17 +5,28 @@
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 :root {
-  --ink: #212120;
+  --stage: #f5f5f7;
+  --surface: rgba(255, 255, 255, 0.92);
+  --ink: #171716;
   --ink-soft: #50504b;
-  --line: rgba(33,33,32,.12);
-  --accent: #212120;
+  --muted: #8a8a84;
+  --line: rgba(15, 18, 28, 0.085);
+  --line-2: rgba(15, 18, 28, 0.16);
+  --action: #212120;
+  --action-hover: #383835;
+  --ok: #18734b;
+  --err: #b42332;
 }
 body {
-  width: 280px;
-  font-family: -apple-system, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", sans-serif;
-  padding: 18px 20px 20px;
+  width: 296px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  padding: 14px;
   color: var(--ink);
-  background: #f7f7f5;
+  background:
+    radial-gradient(ellipse 85% 65% at 18% 0%, rgba(144, 57, 156, 0.10), transparent 72%),
+    radial-gradient(ellipse 75% 60% at 86% 0%, rgba(47, 111, 208, 0.09), transparent 74%),
+    var(--stage);
+  -webkit-font-smoothing: antialiased;
 }
 .othu-logo {
   display: inline-grid;
@@ -45,66 +56,82 @@ body {
   font-weight: 800;
   letter-spacing: -.01em;
 }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: 0 1px 2px rgba(15, 18, 28, 0.04), 0 12px 30px rgba(15, 18, 28, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .logo {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: .06em;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   color: var(--ink);
 }
-.sub { font-size: 11px; color: var(--ink-soft); margin: 3px 0 14px; letter-spacing: .08em; }
+.ver {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+  background: rgba(15, 18, 28, 0.055);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 5px 0 14px;
+}
 .status {
   font-size: 12px;
   color: var(--ink-soft);
   margin-bottom: 14px;
   padding: 9px 12px;
   border-radius: 12px;
-  background: rgba(255,255,255,.5);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), inset 0 -1px 0 rgba(29,31,36,.05), 0 2px 12px rgba(29,31,36,.06);
+  background: rgba(247, 247, 249, 0.9);
+  border: 1px solid var(--line);
+  line-height: 1.45;
 }
-.status.ok { color: #07c160; }
-.status.err { color: #ee4d4d; }
+.status.ok { color: var(--ok); background: #eaf5ef; border-color: #b9dac9; }
+.status.err { color: var(--err); background: #fceef0; border-color: #ecc1c8; }
 .btn {
   display: block;
   width: 100%;
-  padding: 11px;
-  border-radius: 14px;
-  background: rgba(255,255,255,.5);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  color: var(--ink);
+  padding: 10px 14px;
+  border-radius: 11px;
+  background: var(--action);
+  color: #ffffff;
   border: none;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   font-family: inherit;
-  letter-spacing: .04em;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(29,31,36,.07), 0 6px 24px rgba(29,31,36,.12);
-  transition: transform .15s ease, box-shadow .15s ease;
+  transition: background-color 0.14s ease, transform 0.14s ease;
 }
-.btn:hover {
-  transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(29,31,36,.07), 0 10px 30px rgba(29,31,36,.16);
-}
-.btn:active { transform: translateY(0); }
-/* OneGUI 石墨：实面、细分隔与深色主操作。 */
-.status { background: #fff; border: 1px solid var(--line); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.status.ok { color: #18734b; }
-.status.err { color: #b42332; }
-.btn { background: #212120; color: #fff; border-radius: 10px; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.btn:hover { background: #383835; transform: none; box-shadow: none; }
-.btn:focus-visible { outline: 2px solid #50504b; outline-offset: 3px; }
+.btn:hover { background: var(--action-hover); }
+.btn:active { transform: scale(0.985); }
+.btn:focus-visible { outline: 2px solid var(--line-2); outline-offset: 2px; }
 </style>
 </head>
 <body>
-<div class="logo"><span class="othu-logo" style="font-size:15px"><span class="lp">(</span><span class="word"><i>O</i><i>n</i><i>e</i></span><span></span><span class="lp"> </span><span class="tu">T</span><span class="tu">H</span><span class="tu">U</span><span class="lp">)</span></span>NextTHUxk</div>
-<div class="sub">下一代选课 · AI 智能辅助</div>
-<div id="status" class="status">检测中…</div>
-<button class="btn" id="launch">启动选课工作台</button>
+<div class="card">
+  <div class="head">
+    <div class="logo"><span class="othu-logo" style="font-size:15px"><span class="lp">(</span><span class="word"><i>O</i><i>n</i><i>e</i></span><span></span><span class="lp"> </span><span class="tu">T</span><span class="tu">H</span><span class="tu">U</span><span class="lp">)</span></span>NextTHUxk</div>
+    <span class="ver">v2.4.0</span>
+  </div>
+  <div class="sub">下一代选课 · OneTHU Tahoe 液态工作台</div>
+  <div id="status" class="status">检测中…</div>
+  <button class="btn" id="launch">启动选课工作台</button>
+</div>
 <script src="popup.js"></script>
 </body>
 </html>
