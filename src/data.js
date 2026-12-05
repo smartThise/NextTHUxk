@@ -1788,20 +1788,13 @@ NX.reenterZhjwxk = async function () {
   }
 };
 
-NX.isVpnShell = function (html) {
-  if (!/__vpn_(?:app_)?hostname_data/.test(html)) return false;
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  if (doc.querySelector('form, table, frame, iframe')) return false;
-  doc.querySelectorAll('script, style, noscript, template').forEach(el => el.remove());
-  return !doc.body?.textContent.trim();
-};
-
 NX.isXkDeadHtml = function (html) {
   return html.includes('accessDenied')
     || html.includes('用户登陆超时或访问内容不存在。请重试')
     || html.includes('电子身份服务系统')
     || html.includes('do/off/ui/auth/login')
-    || NX.isVpnShell(html);
+    || html.includes('__vpn_app_hostname_data')
+    || html.includes('__vpn_hostname_data');
 };
 
 // #38：死页细分——SSO 登录页（用户注销 WebVPN 后教务 302 到统一认证）
@@ -1831,7 +1824,7 @@ NX._serverSearchSessionKey = function (opts) {
 /** 服务端课程搜索（kkxxSearch，OneTHU searchXkCourses 语义移植）。
  *  中文筛选参数（课名/教师）必须 gbkPercentEncode——GBK 页面 UTF-8 直发解出
  *  乱码 LIKE 匹配不到 → 0 行。pageKind：ok=有行；empty=结果页但 0 行（真无匹配）；
- *  unknown=异常页（附具体原因）。 */
+ *  unknown=异常页（会话/网络，带 htmlHead 诊断）。 */
 NX._serverSearchRaw = async function (opts) {
   const { state, fetchPage, parseCatalog } = NX;
   const { SEM, BASE } = state;
@@ -1862,13 +1855,13 @@ NX._serverSearchRaw = async function (opts) {
     if (resetSession) await NX._serverSearchReset();
     html = await fetchPage(url);
   } catch (e) {
-    return { rows: [], pageKind: 'unknown', msg: '课程查询失败：' + String(e.message || e) };
+    return { rows: [], pageKind: 'unknown', htmlHead: String(e.message || e) };
   }
   if (NX.isSsoLoginHtml(html)) {
-    return { rows: [], pageKind: 'unknown', msg: '教务查询跳转到了统一认证登录页，请完成登录后重试。' };
+    return { rows: [], pageKind: 'unknown', htmlHead: 'WebVPN/统一认证已注销（页面被重定向到登录页）——请重新登录 WebVPN 后刷新；若在校园网内可直连 jwweb 而不经 WebVPN' };
   }
   if (NX.isXkDeadHtml(html)) {
-    return { rows: [], pageKind: 'unknown', msg: '教务未返回课程数据，请重新进入选课系统后重试。' };
+    return { rows: [], pageKind: 'unknown', htmlHead: '会话死页（' + html.replace(/<[^>]+>/g, ' ').trim().slice(0, 80) + '）' };
   }
   if (resetSession) state._serverSearchSessionKey = sessionKey;
   const rows = parseCatalog(new DOMParser().parseFromString(html, 'text/html'));
@@ -1880,7 +1873,7 @@ NX._serverSearchRaw = async function (opts) {
   const isResultPage = html.includes('选课文字说明') || html.includes('trr2');
   return isResultPage
     ? { rows, page, hasMore: false, totalPages, pageKind: 'empty' }
-    : { rows, page, hasMore: false, totalPages, totalRows, pageKind: 'unknown', msg: '未能识别教务返回的课程列表，请在原系统查看「一级课开课信息」。' };
+    : { rows, page, hasMore: false, totalPages, totalRows, pageKind: 'unknown', htmlHead: html.slice(0, 600).replace(/\s+/g, ' ') };
 };
 
 NX._serverSearchQueue = Promise.resolve();
@@ -1902,7 +1895,6 @@ NX.serverSearchStorm = async function (opts) {
   const o = opts || {};
   const exactCode = !o.kcm && !!(o.kch || '').trim();   // OneTHU 语义：kch 非空即精确（含 PK/BW 外校课号）
   const first = await serverSearch({ ...o, page: 1 });
-  if (first.pageKind === 'unknown') return first;
   let rows = first.rows || [];
   // 外校课号兜底：kkxxSearch 索引不含 BW/PK/GPK 前缀课号 → 一级课表页签
   // 检索表单（任选→限选→必修）原样重搜（教务 web UI 同款路径，实测可搜）
@@ -1970,7 +1962,7 @@ NX.serverSearchStorm = async function (opts) {
   return {
     rows, totalPages: first.totalPages, totalRows: first.totalRows,
     pageKind: rows.length ? 'ok' : (first.pageKind || 'empty'),
-    msg: first.msg,
+    htmlHead: first.htmlHead,
   };
 };
 
