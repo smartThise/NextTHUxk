@@ -27,8 +27,20 @@ state.isZhjw = location.hostname === 'zhjw.cic.tsinghua.edu.cn';
 // BASE 必须保留编码站点前缀，否则所有请求都会打到 webvpn 根目录下 404。
 state.isWebvpn = location.hostname === 'webvpn.tsinghua.edu.cn';
 const WEBVPN_PREFIX_RE = /^\/(https?)\/([0-9a-f]{32,})(?=\/|$)/i;
-const _wvp = location.pathname.match(WEBVPN_PREFIX_RE);
-if (_wvp) state.BASE += '/' + _wvp[1] + '/' + _wvp[2];
+// 两个教务站点在清华 WebVPN 资源入口中使用的主机段。
+const XK_PROXY_HOST = '77726476706e69737468656265737421eaff4b8b3f3b2653770bc7b88b5c2d320506b1aec738590a49ba';
+const JW_PROXY_HOST = '77726476706e69737468656265737421eaff4b8b69336153301c9aa596522b20bc86e6e559a9b290';
+const portalHome = state.isWebvpn && location.pathname === '/';
+const resumeKey = 'nextthuxk_open_workbench';
+if (state.isWebvpn && !portalHome) {
+  const prefix = location.pathname.match(WEBVPN_PREFIX_RE);
+  if (!prefix) return;
+  const proxyHost = prefix[2].toLowerCase();
+  state.isZhjwxk = proxyHost === XK_PROXY_HOST;
+  state.isZhjw = proxyHost === JW_PROXY_HOST;
+  if (!state.isZhjwxk && !state.isZhjw) return;
+  state.BASE += prefix[0];
+}
 
 // ─── Load CSS ─────────────────────────────────────────────────
 let cssText = '';
@@ -301,35 +313,6 @@ state.$ = id => shadow.getElementById(id);
 shadow.innerHTML = '<style>' + cssText + '</style>' + HTML;
 const $ = state.$;
 
-// ─── WebVPN 站点识别（#21）────────────────────────────────────
-// 解密 /{protocol}/{encoded-host}/ 中的主机段（WebVPN: AES-128-CBC, key=iv="wrdvpnisthebest!"），
-// 精确判定 zhjwxk / zhjw；解密失败则退回路径嗅探（xkBks.）。单飞行 promise，launch 前必等。
-NX.ensureSiteIdentity = function () {
-  if (!state.isWebvpn) return Promise.resolve(true);
-  if (state._siteP) return state._siteP;
-  state._siteP = (async () => {
-    const m = location.pathname.match(WEBVPN_PREFIX_RE);
-    let host = '';
-    if (m && m[2].length % 2 === 0) {
-      try {
-        const raw = new Uint8Array(m[2].match(/../g).map(h => parseInt(h, 16)));
-        const keyBytes = new TextEncoder().encode('wrdvpnisthebest!');
-        const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['decrypt']);
-        const pt = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-CBC', iv: keyBytes }, key, raw));
-        host = [...pt].filter(c => c >= ' ' && c <= '~').join('');
-      } catch (e) { console.warn(TAG, 'webvpn host decode fail:', e && e.message); }
-    }
-    if (!state.isZhjwxk && !state.isZhjw) {
-      const after = m ? location.pathname.slice(m[0].length) : location.pathname;
-      if (/zhjwxk/i.test(host) || /xkBks\./i.test(after)) state.isZhjwxk = true;
-      else if (/zhjw\.cic/i.test(host)) state.isZhjw = true;
-    }
-    console.log(TAG, 'site identity:', state.isZhjwxk ? 'zhjwxk' : state.isZhjw ? 'zhjw' : 'unknown', '| BASE=' + state.BASE, host ? '| host=' + host : '');
-    return state.isZhjwxk || state.isZhjw;
-  })();
-  return state._siteP;
-};
-
 // ─── Toggle ───────────────────────────────────────────────────
 function toggle(show) {
   const db = $('nextthuxk-dashboard');
@@ -407,6 +390,11 @@ NX.syncSemesterSelect = function (selectedSem, detectedSem) {
 
 // ─── Launch (expose globally for handlePreviewRemove) ─────────
 NX.launch = async function launch() {
+  if (portalHome) {
+    sessionStorage.setItem(resumeKey, String(Date.now()));
+    location.assign('/http/' + XK_PROXY_HOST + '/xklogin.do');
+    return;
+  }
   if (state.launching) {   // 并发锁：双击刷新/多入口同时触发会双倍抓取流量
     NX.showXkResult({ ok: false, msg: '正在加载中，请稍候…' });
     return;
@@ -416,7 +404,6 @@ NX.launch = async function launch() {
   state.fetchWarn = '';     // 清空上次加载的不完整提示（本次加载结束时会按实际结果重设）
   const { fmtTime } = NX;
   toggle(true);
-  try { await NX.ensureSiteIdentity(); } catch (e) {}   // WebVPN 下先识别站点（#21）
   // Resolve semester（OneTHU 同款自动定位最新学期，不再弹 prompt 手动输入）
   const detectedSem = await NX.detectLatestSemester().catch(() => NX.semesterFromDate());
   state._detectedSem = detectedSem;
@@ -1165,6 +1152,14 @@ $('nextthuxk-modal').onclick = e => { if (e.target === $('nextthuxk-modal')) $('
 _browser.runtime.onMessage.addListener(msg => {
   if (msg.action === 'nextthuxk-toggle') NX.launch();
 });
+
+// 在统一认证返回的选课主页接续本标签页的启动操作。
+if (state.isWebvpn && state.isZhjwxk && location.pathname.endsWith('/xkBks.vxkBksXkbBs.do')
+    && new URLSearchParams(location.search).get('m') === 'main') {
+  const openedAt = Number(sessionStorage.getItem(resumeKey));
+  sessionStorage.removeItem(resumeKey);
+  if (openedAt > 0 && Date.now() - openedAt < 10 * 60 * 1000) NX.launch();
+}
 
 console.log(TAG, 'ready');
 })();
