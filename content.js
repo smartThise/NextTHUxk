@@ -76,7 +76,7 @@ const HTML = `
 
           <div class="nx-modal-mask" id="nextthuxk-drop-modal">
             <div class="nx-modal" style="width:440px">
-              <div class="nx-modal-head"><span class="nx-modal-title" id="nextthuxk-drop-title" style="color:#ee4d4d">即将退选</span><button class="nx-modal-close" id="nextthuxk-drop-no">×</button></div>
+              <div class="nx-modal-head"><span class="nx-modal-title" id="nextthuxk-drop-title" style="color:#b42332">即将退选</span><button class="nx-modal-close" id="nextthuxk-drop-no">×</button></div>
               <div style="padding:22px 24px 6px;text-align:center">
                 <div style="font-size:44px;line-height:1;margin-bottom:14px">⚠️</div>
                 <div style="font-size:17px;font-weight:700;color:var(--nx-ink);margin-bottom:8px" id="nextthuxk-drop-title2">此课程即将退选，请确认！</div>
@@ -84,90 +84,204 @@ const HTML = `
               </div>
               <div style="display:flex;gap:10px;padding:18px 24px 22px;justify-content:center">
                 <button class="nx-stage-btn" id="nextthuxk-drop-no2" style="min-width:120px;height:38px;font-size:14px">取消</button>
-                <button class="nx-stage-btn" id="nextthuxk-drop-ok" style="min-width:120px;height:38px;font-size:14px;background:#ee4d4d;color:#fff;border:none;box-shadow:0 6px 20px rgba(238,77,77,.35)">确认退选</button>
+                <button class="nx-stage-btn" id="nextthuxk-drop-ok" style="min-width:120px;height:38px;font-size:14px;background:#b42332;color:#fff;border:none">确认退选</button>
               </div>
             </div>
           </div>
     <div class="nx-header">
-      <div class="nx-logo"><span class="othu-logo" style="font-size:14px"><span class="lp">(</span><span class="word"><i>O</i><i>n</i><i>e</i></span><span></span><span class="lp"> </span><span class="tu">T</span><span class="tu">H</span><span class="tu">U</span><span class="lp">)</span></span><span>NextTHUxk</span><span id="nx-build-tag" style="font-size:9px;color:rgba(255,255,255,.35);margin-left:8px;letter-spacing:.5px">${NX.BUILD || ''}</span> <span id="nextthuxk-phase-tag" style="display:none;font-size:11px;background:rgba(47,107,255,.1);color:var(--nx-accent);padding:2px 8px;border-radius:4px;margin-left:6px"></span></div>
-      <div style="display:flex;gap:8px;align-items:center">
-        <span id="nextthuxk-cache-info" style="font-size:11px;color:var(--nx-ink-soft)"></span>
-        <button id="nextthuxk-sem" class="nx-ghost-btn" title="点击修改学期"></button>
-        <button id="nextthuxk-grade" class="nx-ghost-btn" title="点击修改年级"></button>
-        <button id="nextthuxk-check-update" class="nx-ghost-btn">检查更新</button>
-        <button class="nx-exit" id="nextthuxk-exit">返回原系统</button>
+      <div class="nx-logo"><span class="othu-logo" style="font-size:14px"><span class="lp">(</span><span class="word"><i>O</i><i>n</i><i>e</i></span><span></span><span class="lp"> </span><span class="tu">T</span><span class="tu">H</span><span class="tu">U</span><span class="lp">)</span></span><span>NextTHUxk</span><span id="nx-build-tag">${NX.BUILD || ''}</span> <span id="nextthuxk-phase-tag" style="display:none"></span></div>
+      <div class="nx-header-actions">
+        <span id="nextthuxk-cache-info" class="nx-cache-info"></span>
+        <div class="nx-pill-group">
+          <select id="nextthuxk-sem" class="nx-sem-select" title="自动定位最新学期 · 点击可切换"></select>
+          <button id="nextthuxk-grade" class="nx-ghost-btn" title="点击修改年级"></button>
+          <button id="nextthuxk-theme" class="nx-ghost-btn" title="切换浅色 / 深色外观">浅色</button>
+          <button id="nextthuxk-check-update" class="nx-ghost-btn">检查更新</button>
+          <button class="nx-exit" id="nextthuxk-exit">返回原系统</button>
+        </div>
       </div>
     </div>
-    <div class="nx-main">
-      <div class="nx-left">
+    <div class="nx-studio-bar">
+      <div class="nx-stat-pills">
+        <button type="button" class="nx-stat-pill" id="nx-stat-selected" title="点击筛选已选课程">已选 0 门 · 0 学分</button>
+        <button type="button" class="nx-stat-pill" id="nx-stat-plan" style="display:none" title="点击查看培养方案">培养方案 0/0 学分</button>
+        <button type="button" class="nx-stat-pill" id="nx-stat-stage" title="点击打开暂存箱">暂存 0 门 · 草稿 0 份</button>
+      </div>
+    </div>
+    <div class="nx-main" id="nx-two-col">
+      <div class="nx-left" id="nx-left-col">
         <div class="nx-search-bar">
-          <div class="nx-search-wrap">
-            <input type="text" class="nx-search" id="nextthuxk-search" placeholder="搜索课程名称、教师、课程号…">
-            <button type="button" class="nx-search-clear" id="nextthuxk-search-clear" aria-label="清空搜索">×</button>
+          <div class="nx-search-row">
+            <div class="nx-search-wrap">
+              <input type="text" class="nx-search" id="nextthuxk-search" placeholder="搜索课程名称、教师、课程号…">
+              <button type="button" class="nx-search-clear" id="nextthuxk-search-clear" aria-label="清空搜索">×</button>
+            </div>
+            <button type="button" id="nx-filter-toggle" class="nx-filter-btn" aria-expanded="false">更多筛选</button>
           </div>
-          <button id="nx-filter-toggle" class="nx-ghost-btn" style="width:100%;margin-top:4px;font-size:11px">筛选 ▾</button>
-          <div id="nx-filter-body" style="display:none">
           <div class="nx-filters" id="nextthuxk-filters">
-            <button class="nx-chip on" data-f="all">全部</button>
+            <button class="nx-chip on" data-f="plan">培养方案</button>
+            <button class="nx-chip" data-f="all">全部</button>
             <button class="nx-chip" data-f="available">可选</button>
             <button class="nx-chip" data-f="selected">已选</button>
             <button class="nx-chip" data-f="required">必修</button>
             <button class="nx-chip" data-f="elective">限选</button>
             <button class="nx-chip" data-f="sports">体育</button>
             <button class="nx-chip" data-f="queue">我的队列</button>
-            <button class="nx-chip" data-f="plan">培养方案</button>
           </div>
-          <div style="display:flex;gap:6px;margin-top:6px">
-            <select id="nx-filter-conflict" class="nx-zy-select" style="flex:1"><option value="">不限制冲突</option><option value="noconflict">仅无冲突</option><option value="conflict">仅冲突</option></select>
-            <select id="nx-filter-credits" class="nx-zy-select" style="flex:1"><option value="">全部学分</option><option value="1">1学分</option><option value="2">2学分</option><option value="3">3学分</option><option value="4">4学分</option><option value="5+">5+学分</option></select>
-            <select id="nx-filter-day" class="nx-zy-select" style="flex:1"><option value="">不限周次</option><option value="1">周一</option><option value="2">周二</option><option value="3">周三</option><option value="4">周四</option><option value="5">周五</option><option value="6">周六</option><option value="7">周日</option></select>
-            <select id="nx-filter-period" class="nx-zy-select" style="flex:1"><option value="">不限大节</option><option value="1">第1大节</option><option value="2">第2大节</option><option value="3">第3大节</option><option value="4">第4大节</option><option value="5">第5大节</option><option value="6">第6大节</option></select>
-          </div>
-          <div style="display:flex;gap:6px;margin-top:6px">
-            <select id="nx-filter-reviews" class="nx-zy-select" style="flex:1"><option value="">社区评价: 不限</option><option value="has">有点评</option><option value="cnt5">点评≥5条</option><option value="r45">★≥4.5 好评</option><option value="r40">★≥4.0</option><option value="low">★≤3.0 避雷线</option></select>
-            <select id="nx-sort-by" class="nx-zy-select" style="flex:1"><option value="">排序: 默认目录序</option><option value="rate_desc">社区评分 高→低</option><option value="rate_asc">社区评分 低→高</option><option value="cnt_desc">点评数 多→少</option></select>
-          </div>
-          <div style="margin-top:6px;font-size:10px;color:var(--nx-faint)">ℹ️ 北大 / 北外课程时间为通知附件形式（含单双周），无法按星期/大节筛选搜索</div>
-          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
-            <select id="nx-filter-tongshi" class="nx-zy-select" style="flex:1;min-width:100px"><option value="">通识课组: 不限</option><option value="TS1">人文课组</option><option value="TS2">社科课组</option><option value="TS3">艺术课组</option><option value="TS4">科学课组</option></select>
-            <select id="nx-filter-feature" class="nx-zy-select" style="flex:1;min-width:120px"><option value="">课程特色: 不限</option><option value="专题研讨课">专题研讨课</option><option value="全外文授课">全外文授课</option><option value="外文授课比例≥50%">双语课(外文≥50%)</option><option value="外文教材">双语课(外文教材)</option><option value="实践课">实践课</option><option value="实验课">实验课</option><option value="挑战性学习">挑战性学习课程</option><option value="文化素质核心课">文化素质核心课</option><option value="文化素质课">文化素质课</option><option value="新生研讨课">新生研讨课</option><option value="混合式教学">混合式教学</option><option value="精品课">精品课</option><option value="认证外文课">认证外文课</option><option value="通识荣誉课">通识荣誉课</option><option value="通识选修课">通识选修课</option><option value="语言类">语言类课程</option><option value="通识英语">通识英语</option><option value="公共英语">公共英语</option></select>
-            <select id="nx-filter-grade-filter" class="nx-zy-select" style="flex:1;min-width:100px"><option value="">年级: 不限</option><option value="2026">2026级</option><option value="2025">2025级</option><option value="2024">2024级</option><option value="2023">2023级</option><option value="2022">2022级</option><option value="2021">2021级</option><option value="2020">2020级</option><option value="2019">2019级</option></select>
-            <select id="nx-filter-bksrem" class="nx-zy-select" style="flex:1;min-width:100px"><option value="">本科余量: 不限</option><option value=">0">本科余量&gt;0</option></select>
-            <select id="nx-filter-yjsrem" class="nx-zy-select" style="flex:1;min-width:100px"><option value="">研院余量: 不限</option><option value=">0">研究生余量&gt;0</option></select>
-          </div>
-          <div style="display:flex;gap:6px;margin-top:6px"><input type="text" id="nx-filter-xknote" class="nx-inp" style="flex:1;padding:6px 10px;font-size:12px" placeholder="选课文字说明搜索"></div>
+          <div id="nx-filter-body" class="nx-filter-details" style="display:none">
+            <div class="nx-filter-grid">
+              <select id="nx-filter-conflict" class="nx-zy-select"><option value="">不限制冲突</option><option value="noconflict">仅无冲突</option><option value="conflict">仅冲突</option></select>
+              <select id="nx-filter-credits" class="nx-zy-select"><option value="">全部学分</option><option value="1">1学分</option><option value="2">2学分</option><option value="3">3学分</option><option value="4">4学分</option><option value="5+">5+学分</option></select>
+              <select id="nx-filter-day" class="nx-zy-select"><option value="">不限星期</option><option value="1">周一</option><option value="2">周二</option><option value="3">周三</option><option value="4">周四</option><option value="5">周五</option><option value="6">周六</option><option value="7">周日</option></select>
+              <select id="nx-filter-period" class="nx-zy-select"><option value="">不限大节</option><option value="1">第1大节</option><option value="2">第2大节</option><option value="3">第3大节</option><option value="4">第4大节</option><option value="5">第5大节</option><option value="6">第6大节</option></select>
+              <select id="nx-filter-reviews" class="nx-zy-select"><option value="">社区评价: 不限</option><option value="has">有点评</option><option value="cnt5">点评≥5条</option><option value="r45">★≥4.5 好评</option><option value="r40">★≥4.0</option><option value="low">★≤3.0 避雷线</option></select>
+              <select id="nx-sort-by" class="nx-zy-select"><option value="">排序: 默认目录序</option><option value="rate_desc">社区评分 高→低</option><option value="rate_asc">社区评分 低→高</option><option value="cnt_desc">点评数 多→少</option></select>
+              <select id="nx-filter-tongshi" class="nx-zy-select"><option value="">通识课组: 不限</option><option value="TS1">人文课组</option><option value="TS2">社科课组</option><option value="TS3">艺术课组</option><option value="TS4">科学课组</option></select>
+              <select id="nx-filter-feature" class="nx-zy-select"><option value="">课程特色: 不限</option><option value="专题研讨课">专题研讨课</option><option value="全外文授课">全外文授课</option><option value="外文授课比例≥50%">双语课(外文≥50%)</option><option value="外文教材">双语课(外文教材)</option><option value="实践课">实践课</option><option value="实验课">实验课</option><option value="挑战性学习">挑战性学习课程</option><option value="文化素质核心课">文化素质核心课</option><option value="文化素质课">文化素质课</option><option value="新生研讨课">新生研讨课</option><option value="混合式教学">混合式教学</option><option value="精品课">精品课</option><option value="认证外文课">认证外文课</option><option value="通识荣誉课">通识荣誉课</option><option value="通识选修课">通识选修课</option><option value="语言类">语言类课程</option><option value="通识英语">通识英语</option><option value="公共英语">公共英语</option></select>
+              <select id="nx-filter-grade-filter" class="nx-zy-select"><option value="">年级: 不限</option><option value="2026">2026级</option><option value="2025">2025级</option><option value="2024">2024级</option><option value="2023">2023级</option><option value="2022">2022级</option><option value="2021">2021级</option><option value="2020">2020级</option><option value="2019">2019级</option></select>
+              <select id="nx-filter-bksrem" class="nx-zy-select"><option value="">本科余量: 不限</option><option value=">0">本科余量&gt;0</option></select>
+              <select id="nx-filter-yjsrem" class="nx-zy-select"><option value="">研院余量: 不限</option><option value=">0">研究生余量&gt;0</option></select>
+            </div>
+            <input type="text" id="nx-filter-xknote" class="nx-inp" style="padding:7px 11px;font-size:12px" placeholder="选课文字说明搜索（关键词过滤）">
+            <div class="nx-filter-hint">ℹ️ 北大 / 北外跨校课程时间为通知附件形式（含单双周），无法按星期 / 大节筛选搜索</div>
           </div>
         </div>
-        <div class="nx-list" id="nextthuxk-list"><div class="nx-empty">点击右下角「选」按钮开始</div></div>
+        <div class="nx-list" id="nextthuxk-list"><div class="nx-empty">点击右下角「NextTHUxk」按钮开始</div></div>
       </div>
-      <div class="nx-right">
-        <div class="nx-sec"><div class="nx-sec-title">我的培养方案</div><div id="nextthuxk-plan" class="nx-plans"><div class="nx-st">等待加载…</div></div><div id="nextthuxk-plan-detail" style="margin-top:8px;font-size:12px;color:var(--nx-ink-soft)"></div></div>
-        <div class="nx-sec"><div class="nx-sec-title" style="display:flex;align-items:center;gap:8px">课表预览 <span id="nextthuxk-preview-info" style="font-size:11px;color:var(--nx-ink-soft);font-weight:400"></span><button class="nx-stage-btn" id="nextthuxk-add-manual" style="margin-left:auto">＋ 添加占用</button></div><div id="nextthuxk-preview-tt"><div class="nx-st">选课后自动生成预览</div></div><button class="nx-stage-btn" id="nextthuxk-preview-reset" style="display:none;margin-top:6px">返回当前已选课表</button></div>
-        <div class="nx-sec" id="nextthuxk-queue-sec" style="display:none"><div class="nx-sec-title" style="display:flex;align-items:center;gap:8px">候选队列 <span id="nextthuxk-queue-count" style="font-size:11px;color:#ff9f1a;font-weight:400"></span></div><div id="nextthuxk-queue-list"></div></div>
-        <div class="nx-sec">
-          <div class="nx-sec-title">暂存课表</div>
-          <div id="nextthuxk-stage-list"><div class="nx-st">暂无暂存课程</div></div>
-          <div id="nextthuxk-stage-conflict" style="margin-top:4px"></div>
-          <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
-            <input type="text" class="nx-inp" id="nextthuxk-draft-name" placeholder="草稿名称（如：方案A）" style="flex:1;padding:6px 10px;font-size:12px;min-width:120px">
-            <button class="nx-stage-btn" id="nextthuxk-save-draft">保存草稿</button>
-            <button class="nx-stage-btn" id="nextthuxk-save-selected">存当前选课</button>
-            <button class="nx-stage-btn" id="nextthuxk-preview-stage">预览暂存</button>
-            <button class="nx-stage-btn" id="nextthuxk-export">导出</button>
-            <button class="nx-stage-btn" id="nextthuxk-import">导入</button>
+      <div class="nx-col-divider" id="nx-col-divider" role="separator" aria-orientation="vertical" title="拖动调节左右栏宽度 · 双击重置默认比例"><span class="nx-col-divider-line"></span></div>
+      <div class="nx-right" id="nx-right-col">
+        <div class="nx-rtabs-bar">
+          <div class="nx-rtabs" id="nextthuxk-rtabs" role="tablist">
+            <button type="button" class="nx-rtab active" data-rtab="preview" role="tab" aria-selected="true">课表预览</button>
+            <button type="button" class="nx-rtab" data-rtab="stage" role="tab" aria-selected="false">暂存箱<span class="nx-rtab-cnt" id="nx-stage-tab-cnt">0</span></button>
+            <button type="button" class="nx-rtab" data-rtab="drafts" role="tab" aria-selected="false">草稿<span class="nx-rtab-cnt" id="nx-draft-tab-cnt">0</span></button>
+            <button type="button" class="nx-rtab" data-rtab="ai" role="tab" aria-selected="false">AI 助手</button>
           </div>
-          <div id="nextthuxk-import-area" style="display:none;margin-top:6px">
-            <textarea class="nx-inp nx-ta" id="nextthuxk-import-data" placeholder="粘贴导出的课表数据…" style="font-size:11px"></textarea>
-            <div style="display:flex;gap:6px;margin-top:4px">
-              <button class="nx-stage-btn" id="nextthuxk-import-confirm">确认导入到暂存区</button>
-              <button class="nx-stage-btn" id="nextthuxk-import-cancel" style="color:#ee4d4d;border-color:rgba(238,77,77,.3)">取消</button>
+        </div>
+        <div class="nx-right-scroll">
+          <div class="nx-rtab-pane active" data-rtab-pane="preview">
+            <div class="nx-panel-card nx-pv-card">
+              <div class="nx-pv-head">
+                <div class="nx-pv-title-group">
+                  <span class="nx-pv-title">课表预览</span>
+                  <span class="nx-pv-summary" id="nx-pv-summary">0 门 · 0 学分</span>
+                  <span id="nextthuxk-preview-info" class="nx-pv-mode-label" style="display:none">当前已选</span>
+                </div>
+                <div class="nx-pv-seg" role="group" aria-label="课表数据源">
+                  <button type="button" class="nx-pv-seg-btn active" id="nx-pv-mode-selected" data-pv="selected">当前已选</button>
+                  <button type="button" class="nx-pv-seg-btn" id="nx-pv-mode-stage" data-pv="stage">预览暂存</button>
+                  <button type="button" class="nx-pv-seg-btn" id="nx-pv-mode-draft" data-pv="draft" style="display:none">草稿</button>
+                </div>
+              </div>
+              <div class="nx-pv-bar">
+                <div class="nx-pv-bar-left">
+                  <span class="nx-conflict-pill is-ok" id="nx-pv-conflict-pill">无时间冲突</span>
+                  <button class="nx-stage-btn" id="nextthuxk-preview-reset" style="display:none">返回当前已选</button>
+                </div>
+                <div class="nx-pv-bar-right">
+                  <button class="nx-stage-btn" id="nextthuxk-add-manual">＋ 添加占用</button>
+                </div>
+              </div>
+              <div id="nextthuxk-preview-tt"><div class="nx-st">选课后自动生成预览</div></div>
+            </div>
+            <div class="nx-panel-card" id="nextthuxk-queue-sec" style="display:none"><div class="nx-sec-title">候选队列 <span id="nextthuxk-queue-count" class="nx-queue-cnt"></span></div><div id="nextthuxk-queue-list"></div></div>
+          </div>
+
+          <div class="nx-rtab-pane" data-rtab-pane="stage">
+            <div class="nx-panel-card">
+              <div class="nx-stage-summary-bar">
+                <div class="nx-stage-summary-meta">
+                  <span class="nx-sec-title" style="margin:0">暂存箱</span>
+                  <span class="nx-stage-sub" id="nx-stage-summary">0 门课程 · 0 个班次</span>
+                </div>
+                <div class="nx-stage-top-acts">
+                  <button class="nx-stage-btn is-primary" id="nextthuxk-preview-stage">预览暂存</button>
+                  <button class="nx-stage-btn" id="nextthuxk-export">导出 JSON</button>
+                  <button class="nx-stage-btn" id="nextthuxk-import">导入 JSON</button>
+                </div>
+              </div>
+              <div id="nextthuxk-import-area" class="nx-import-box" style="display:none">
+                <textarea class="nx-inp nx-ta" id="nextthuxk-import-data" placeholder="粘贴 OneTHU / NextTHUxk 导出的 JSON 课表数据…" style="font-size:11.5px"></textarea>
+                <div style="display:flex;gap:6px;margin-top:8px">
+                  <button class="nx-stage-btn is-primary" id="nextthuxk-import-confirm">确认导入到暂存箱</button>
+                  <button class="nx-stage-btn" id="nextthuxk-import-cancel">取消</button>
+                </div>
+              </div>
+              <div id="nextthuxk-stage-list" class="nx-stage-groups"><div class="nx-st">暂无暂存课程，点击课程卡片上的「暂存」加入对比</div></div>
+              <div id="nextthuxk-stage-conflict" style="margin-top:8px"></div>
+              <div class="nx-stage-draft-bar">
+                <input type="text" class="nx-inp" id="nextthuxk-draft-name" placeholder="输入草稿名称（如：方案A）" style="flex:1;padding:7px 11px;font-size:12px;min-width:120px">
+                <button class="nx-stage-btn is-primary" id="nextthuxk-save-draft">存为草稿</button>
+                <button class="nx-stage-btn" id="nextthuxk-save-selected">存当前选课</button>
+              </div>
+            </div>
+            <details class="nx-panel-card nx-plan-overview">
+              <summary class="nx-plan-overview-sum">培养方案学分概览 <span id="nextthuxk-plan-detail" class="nx-plan-overview-sub"></span></summary>
+              <div id="nextthuxk-plan" class="nx-plans" style="margin-top:10px"><div class="nx-st">等待加载…</div></div>
+            </details>
+          </div>
+
+          <div class="nx-rtab-pane" data-rtab-pane="drafts">
+            <div class="nx-panel-card">
+              <div class="nx-stage-summary-bar" style="margin-bottom:12px">
+                <div class="nx-stage-summary-meta">
+                  <span class="nx-sec-title" style="margin:0">选课草稿</span>
+                  <span class="nx-stage-sub">随时载入到暂存箱、对比预览或一键提交</span>
+                </div>
+                <div class="nx-stage-top-acts">
+                  <button class="nx-stage-btn" id="nx-draft-save-cur">＋ 存当前已选为草稿</button>
+                </div>
+              </div>
+              <div id="nextthuxk-drafts"><div class="nx-st">暂无已保存草稿，可在「暂存箱」中保存方案或点击右上角保存当前已选课表</div></div>
             </div>
           </div>
-          <div id="nextthuxk-drafts" style="margin-top:8px"></div>
+
+          <div class="nx-rtab-pane" data-rtab-pane="ai">
+            <div class="nx-panel-card">
+              <div class="nx-sec-title">AI 接口配置</div>
+              <div class="nx-ai">
+                <div class="nx-ai-row">
+                  <label class="nx-ai-field">
+                    <span>协议格式</span>
+                    <select class="nx-zy-select" id="nextthuxk-ai-format">
+                      <option value="chat_completions">Chat Completions (/chat/completions)</option>
+                      <option value="responses">Responses API (/responses)</option>
+                      <option value="anthropic_messages">Anthropic Messages (/messages)</option>
+                    </select>
+                  </label>
+                  <label class="nx-ai-field">
+                    <span>接口路径模式</span>
+                    <select class="nx-zy-select" id="nextthuxk-ai-url-mode">
+                      <option value="auto">系统默认补全（填 Base URL）</option>
+                      <option value="exact">完整自定义 URL（原样发送）</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="nx-ai-field">
+                  <span>API 地址</span>
+                  <input type="text" class="nx-inp" id="nextthuxk-api" placeholder="API Base URL（如 https://api.openai.com/v1）">
+                </label>
+                <div id="nextthuxk-ai-url-preview" class="nx-ai-url-preview">自动补全模式：将按所选协议自动补齐 /chat/completions（裸域名自动加 /v1）</div>
+                <div class="nx-ai-row">
+                  <label class="nx-ai-field">
+                    <span>模型名称</span>
+                    <input type="text" class="nx-inp" id="nextthuxk-model" placeholder="模型名称（如 gpt-4o-mini、deepseek-chat）">
+                  </label>
+                  <label class="nx-ai-field">
+                    <span>API Token / Key</span>
+                    <input type="password" class="nx-inp" id="nextthuxk-token" placeholder="API Token">
+                  </label>
+                </div>
+                <label class="nx-ai-field">
+                  <span>我的选课偏好</span>
+                  <textarea class="nx-inp nx-ta" id="nextthuxk-pref" placeholder="我的选课偏好（如：周五下午空出来、优先给分好的老师、学分凑满30）"></textarea>
+                </label>
+              </div>
+            </div>
+            <div class="nx-panel-card"><div class="nx-sec-title">AI 课程搜索</div><div style="font-size:11.5px;color:var(--nx-ink-soft);margin-bottom:8px">基于当前筛选结果 + 当前预览课表，AI 在不冲突的课程中推荐</div><div class="nx-ai"><textarea class="nx-inp nx-ta" id="nextthuxk-ai-search-prompt" placeholder="描述你想要的课（如：想选一门好拿A的通识课、周四下午有空的任选、推荐一门有趣的体育课…）" style="min-height:56px"></textarea><button class="nx-ai-btn" id="nextthuxk-ai-search">AI 搜索推荐</button><div id="nextthuxk-ai-search-st" class="nx-st"></div><div id="nextthuxk-ai-search-results"></div></div></div>
+            <div class="nx-panel-card"><div class="nx-sec-title">AI 智能排课</div><div style="font-size:11.5px;color:var(--nx-ink-soft);margin-bottom:8px">AI 根据必修/体育课 + 偏好自动生成完整课表方案</div><div class="nx-ai"><button class="nx-ai-btn" id="nextthuxk-ai">AI 智能排课</button><div id="nextthuxk-ai-st" class="nx-st"></div></div></div>
+          </div>
         </div>
-        <div class="nx-sec"><div class="nx-sec-title">AI 配置</div><div class="nx-ai"><input type="text" class="nx-inp" id="nextthuxk-api" placeholder="API Base URL（如 https://api.openai.com/v1）"><input type="text" class="nx-inp" id="nextthuxk-model" placeholder="模型名称（如 gpt-4o-mini、deepseek-chat）"><input type="password" class="nx-inp" id="nextthuxk-token" placeholder="API Token"><textarea class="nx-inp nx-ta" id="nextthuxk-pref" placeholder="我的选课偏好（如：周五下午空出来、优先给分好的老师、学分凑满30）"></textarea></div></div>
-        <div class="nx-sec"><div class="nx-sec-title">AI 课程搜索</div><div style="font-size:11px;color:var(--nx-ink-soft);margin-bottom:8px">基于当前筛选结果 + 当前预览课表，AI 在不冲突的课程中推荐</div><div class="nx-ai"><textarea class="nx-inp nx-ta" id="nextthuxk-ai-search-prompt" placeholder="描述你想要的课（如：想选一门好拿A的通识课、周四下午有空的任选、推荐一门有趣的体育课…）" style="min-height:56px"></textarea><button class="nx-ai-btn" id="nextthuxk-ai-search" style="background:var(--nx-accent)">AI 搜索推荐</button><div id="nextthuxk-ai-search-st" class="nx-st"></div><div id="nextthuxk-ai-search-results"></div></div></div>
-        <div class="nx-sec"><div class="nx-sec-title">AI 智能排课</div><div style="font-size:11px;color:var(--nx-ink-soft);margin-bottom:8px">AI 根据必修/体育课 + 偏好自动生成完整课表方案</div><div class="nx-ai"><button class="nx-ai-btn" id="nextthuxk-ai">AI 智能排课</button><div id="nextthuxk-ai-st" class="nx-st"></div></div></div>
       </div>
     </div>
   </div>
@@ -236,6 +350,61 @@ function toggle(show) {
   else { db.classList.remove('active'); setTimeout(() => { btn.style.display = 'flex'; }, 500); host.style.pointerEvents = 'none'; }
 }
 
+// ─── 自动定位最新学期（OneTHU resolveZhjwxkSemester 同款四层探测）───
+NX.detectLatestSemester = async function () {
+  const candidates = [];
+  const push = s => { if (NX.isValidSemester(s)) candidates.push(s); };
+  // ① 当前 URL p_xnxq
+  push(NX.extractLatestSemester(location.href));
+  // ② 当前页面 DOM / frameset / iframe / 隐藏域 / 链接中的 p_xnxq
+  try {
+    document.querySelectorAll('iframe, frame, a[href*="p_xnxq"], input[name="p_xnxq"], select[name="p_xnxq"]').forEach(el => {
+      push(NX.extractLatestSemester(el.getAttribute('src') || el.getAttribute('href') || el.value || ''));
+      if (el.tagName === 'SELECT') {
+        [...el.options].forEach(o => push(NX.extractLatestSemester(o.value || o.textContent)));
+      }
+      try {
+        const doc = el.contentDocument;
+        if (doc) {
+          push(NX.extractLatestSemester(doc.location?.href || ''));
+          const html = doc.documentElement?.innerHTML || '';
+          if (html) push(NX.extractLatestSemester(html));
+        }
+      } catch (e) {}
+    });
+    const bodyHtml = document.documentElement?.innerHTML || '';
+    if (bodyHtml) push(NX.extractLatestSemester(bodyHtml));
+  } catch (e) {}
+  // ③ 探测选课入口页 xklogin.do（OneTHU client.ts:218 同款；无有效候选或补强最新值）
+  if (!candidates.length && state.BASE) {
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4500);
+      const r = await fetch(state.BASE + '/xklogin.do', { credentials: 'include', signal: ctrl.signal });
+      clearTimeout(t);
+      if (r.ok) {
+        const html = await r.text();
+        push(NX.extractLatestSemester(html));
+      }
+    } catch (e) { console.warn(TAG, 'xklogin semester detect skipped:', e && e.message); }
+  }
+  if (candidates.length) {
+    candidates.sort((a, b) => NX.compareSemester(b, a));
+    return candidates[0];
+  }
+  // ④ 日历兜底（OneTHU semesterFromDate：绝不弹 prompt 打断用户）
+  return NX.semesterFromDate();
+};
+
+NX.syncSemesterSelect = function (selectedSem, detectedSem) {
+  const sel = $('nextthuxk-sem');
+  if (!sel) return;
+  const base = detectedSem || state._detectedSem || selectedSem || NX.semesterFromDate();
+  const opts = NX.buildSemesterOptions(base, selectedSem);
+  sel.innerHTML = opts.map(o => '<option value="' + NX.esc(o.value) + '"' + (o.value === selectedSem ? ' selected' : '') + '>' + NX.esc(o.label) + '</option>').join('');
+  if (selectedSem) sel.value = selectedSem;
+};
+
 // ─── Launch (expose globally for handlePreviewRemove) ─────────
 NX.launch = async function launch() {
   if (state.launching) {   // 并发锁：双击刷新/多入口同时触发会双倍抓取流量
@@ -248,27 +417,22 @@ NX.launch = async function launch() {
   const { fmtTime } = NX;
   toggle(true);
   try { await NX.ensureSiteIdentity(); } catch (e) {}   // WebVPN 下先识别站点（#21）
-  // Resolve semester
-  if (!state.SEM) {
-    state.SEM = (await store.get('sem')) || '';
-    if (!state.SEM) {
-      state.SEM = prompt('请输入当前学期（如 2026-2027-1）：', '2026-2027-1') || '2026-2027-1';
-    }
+  // Resolve semester（OneTHU 同款自动定位最新学期，不再弹 prompt 手动输入）
+  const detectedSem = await NX.detectLatestSemester().catch(() => NX.semesterFromDate());
+  state._detectedSem = detectedSem;
+  if (!state._semManualPick) {
+    state.SEM = detectedSem;
+  } else if (!NX.isValidSemester(state.SEM)) {
+    state.SEM = detectedSem;
   }
   await store.set('sem', state.SEM);
   const SEM0 = state.SEM;   // 学期切换竞态基准：必须在解析后取！（v1.4.4 修复首启永不落缓存）
-  const semBtn = $('nextthuxk-sem');
-  if (semBtn) semBtn.textContent = state.SEM;
-  // Resolve grade
+  NX.syncSemesterSelect(state.SEM, detectedSem);
+  // Resolve grade（静默读取，不弹 prompt 阻塞启动；点顶栏年级胶囊可随时修改）
   state.GRADE = (await store.get('grade')) || 0;
-  if (!state.GRADE) {
-    const g = prompt('请输入你的年级（仅影响 AI 对体育课的推荐，不影响其他功能）\n\n1=大一 2=大二 3=大三 4=大四：');
-    if (g) state.GRADE = Math.max(1, Math.min(4, parseInt(g) || 0));
-  }
-  if (state.GRADE) await store.set('grade', state.GRADE);
   state.manualEvents = (await store.get('manualEvents')) || [];
   const gradeBtn = $('nextthuxk-grade');
-  if (gradeBtn) gradeBtn.textContent = state.GRADE ? ['', '大一', '大二', '大三', '大四'][state.GRADE] : '未设置';
+  if (gradeBtn) gradeBtn.textContent = state.GRADE ? ['', '大一', '大二', '大三', '大四'][state.GRADE] : '年级';
   const listEl = $('nextthuxk-list');
   listEl.innerHTML = '<div class="nx-empty"><span class="nx-spin"></span>&ensp;正在读取数据…</div>';
   try {
@@ -310,7 +474,18 @@ NX.launch = async function launch() {
     }
     if (!state.planData.length) state.planData = planFresh || [];
     state.candidateCourses = candCourses;
-    NX.beginInitialBrowse();
+    // 默认首屏优先看「培养方案」；无培养方案数据时自动平滑退回「全部」（OneTHU Courses.tsx:688 同款）
+    let activeChip = shadow.querySelector('.nx-chip.on')?.dataset.f || 'plan';
+    if (!state._userPickedChip && activeChip === 'plan' && !state.planData.length) {
+      shadow.querySelectorAll('.nx-chip').forEach(c => c.classList.toggle('on', c.dataset.f === 'all'));
+      activeChip = 'all';
+    }
+    if (activeChip === 'plan') {
+      // 停留在培养方案首屏时不阻塞后台暂存/概率回填（无需等待首页浏览完成）
+      if (NX.finishInitialBrowse) NX.finishInitialBrowse(true);
+    } else {
+      NX.beginInitialBrowse();
+    }
     NX.filterCourses();
     // 候补元数据回填（OneTHU 同款：按课号逐门单查一页，非全目录爬）——
     // dlSearch/kbSearch 行缺学分/容量，补齐后概率网格/余量徽章即刻可用
@@ -335,6 +510,7 @@ NX.launch = async function launch() {
     (async () => {
       const qResult = await NX.fetchQueueData(pool).catch(e => { console.warn(TAG, 'queue:', e); return { map: {}, phase: false }; });
       state.queueDataMap = qResult.map;
+      if (qResult.notice) showXkResult({ ok: false, msg: qResult.notice });
       state.isQueuePhase = qResult.phase;   // OneTHU getXkQueueData 语义：xkqkSearch gridData 有无（预选阶段候补非空不代表排队阶段——旧 || 候选兜底把预选也判成排队，志愿同步永远不跑）
       if (state.isQueuePhase) {
         // 队列阶段：池行余量合并（卡片 余X/Y 徽章、可选筛选、概率网格用）
@@ -500,11 +676,15 @@ NX.finishLaunch = function (sd, selCount, volTs, volRefreshed) {
   if (cacheEl) NX.renderCacheInfo(selCount);
   NX.startVolAutoSync();   // 志愿/余量定时自动同步（按钮已删，顶栏提示下次时间）
   store.get('config').then(cfg => {
-    if (!cfg) return;
-    if (cfg.api) $('nextthuxk-api').value = cfg.api;
-    if (cfg.model) $('nextthuxk-model').value = cfg.model;
-    if (cfg.token) $('nextthuxk-token').value = cfg.token;
-    if (cfg.pref) $('nextthuxk-pref').value = cfg.pref;
+    if (cfg) {
+      if (cfg.apiFormat && $('nextthuxk-ai-format')) $('nextthuxk-ai-format').value = NX.normAiFormat(cfg.apiFormat);
+      if (cfg.apiUrlMode && $('nextthuxk-ai-url-mode')) $('nextthuxk-ai-url-mode').value = NX.normAiUrlMode(cfg.apiUrlMode);
+      if (cfg.api && $('nextthuxk-api')) $('nextthuxk-api').value = cfg.api;
+      if (cfg.model && $('nextthuxk-model')) $('nextthuxk-model').value = cfg.model;
+      if (cfg.token && $('nextthuxk-token')) $('nextthuxk-token').value = cfg.token;
+      if (cfg.pref && $('nextthuxk-pref')) $('nextthuxk-pref').value = cfg.pref;
+    }
+    if (NX.syncAiConfigUi) NX.syncAiConfigUi();
   });
   console.log(TAG, 'on-demand launch done:', selCount, 'selected,', state.candidateCourses.length, 'candidates,', state.isQueuePhase ? 'queue phase' : 'browse mode');
   // 已选课时间回填（外校课时间在说明列——OneTHU backfillSelTimes 同款，后台静默）
@@ -534,6 +714,7 @@ NX.renderCacheInfo = function (selCount) {
   cacheEl.innerHTML = (state.isQueuePhase
     ? '课余量池内同步 ' + Object.keys(state.queueDataMap).length + ' 门 · 候补 ' + state.candidateCourses.length + ' 门 · 随时查询'
     : '随时查询模式 · 已选 ' + (selCount || state.allCourses.filter(c => c.selected).length) + ' 门 · 候补 ' + state.candidateCourses.length + ' 门') + next;
+  if (NX.updateStudioStats) NX.updateStudioStats();
 };
 
 // 志愿/余量按教务固定检查点自动同步（插件本源，v1.5.0 update.js volNeedsRefresh 同款：
@@ -588,12 +769,24 @@ NX.startVolAutoSync = function () {
 $('nextthuxk-launch').onclick = NX.launch;
 $('nextthuxk-exit').onclick = () => toggle(false);
 
-// 筛选栏折叠（用户三十六报：固定筛选占太多竖向空间，课程卡片展示区太少）
+// 筛选栏折叠（OneTHU Courses.tsx 同款：分类 chips 常显，「更多筛选」展开 3 列高级筛选网格）
 {
   const ft = $('nx-filter-toggle'), fb = $('nx-filter-body');
+  const countActiveFilters = () => [
+    'nx-filter-conflict', 'nx-filter-credits', 'nx-filter-day', 'nx-filter-period',
+    'nx-filter-reviews', 'nx-sort-by', 'nx-filter-tongshi', 'nx-filter-feature',
+    'nx-filter-grade-filter', 'nx-filter-bksrem', 'nx-filter-yjsrem', 'nx-filter-xknote',
+  ].filter(id => ($(id)?.value || '').trim()).length;
+  const syncToggleLabel = open => {
+    const n = countActiveFilters();
+    ft.textContent = '更多筛选' + (n ? ' · ' + n : '');
+    ft.classList.toggle('is-open', open || n > 0);
+    ft.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  NX.updateFilterBadge = () => syncToggleLabel(fb.style.display !== 'none');
   const apply = open => {
     fb.style.display = open ? 'block' : 'none';
-    ft.textContent = open ? '收起筛选 ▴' : '展开筛选 ▾';
+    syncToggleLabel(open);
     store.set('filtersOpen', open);
   };
   store.get('filtersOpen').then(v => apply(!!v)).catch(() => apply(false));
@@ -603,6 +796,7 @@ $('nextthuxk-exit').onclick = () => toggle(false);
 NX.syncQueueAndVol = async function () {
   const qResult = await NX.fetchQueueData(state.allCourses);
   state.queueDataMap = qResult.map;
+  if (qResult.notice) showXkResult({ ok: false, msg: qResult.notice });
   state.isQueuePhase = qResult.phase;   // OneTHU getXkQueueData 语义：xkqkSearch gridData 有无（预选阶段候补非空不代表排队阶段——旧 || 候选兜底把预选也判成排队，志愿同步永远不跑）
   state.candidateCourses = await NX.fetchCandidateCourses();
   if (state.candidateCourses.length) await NX.backfillCandidateMeta(state.candidateCourses).catch(e => console.warn(TAG, 'cand meta:', e));
@@ -625,17 +819,51 @@ NX.syncQueueAndVol = async function () {
   renderPreviewTT(NX.getPreviewCourses(), '当前已选');
   NX.renderCacheInfo();
 };
-$('nextthuxk-search').oninput = NX.debounce(function () {
+const updateSearchInput = NX.debounce(function () {
+  if (state._searchComposing) return;
   try { if (NX.suggestUpdate) NX.suggestUpdate(); } catch (e) {}
   filterCourses();
 }, 120);
+NX.cancelSearchInput = function () {
+  updateSearchInput.cancel();
+  NX.cancelServerSearch();
+  state._searchComposing = false;
+  state._jumpCode = null;
+  state._jumpAutoAll = false;
+  clearTimeout(NX._sgBlurT);
+  try { NX.suggestHide && NX.suggestHide(); } catch (e) {}
+};
+$('nextthuxk-search').oninput = function (e) {
+  const composing = state._searchComposing || !!e?.isComposing;
+  NX.cancelSearchInput();
+  state._searchComposing = composing;
+  state._browsePage = 1;
+  NX.updateSearchClear();
+  if (composing) return;
+  if (!this.value.trim()) {
+    filterCourses();
+    NX.scheduleServerSearch(true);
+    return;
+  }
+  updateSearchInput();
+};
+$('nextthuxk-search').addEventListener('compositionstart', function () {
+  NX.cancelSearchInput();
+  state._searchComposing = true;
+});
+$('nextthuxk-search').addEventListener('compositionend', function () {
+  state._searchComposing = false;
+  this.oninput();
+});
 $('nextthuxk-search').addEventListener('keydown', function (e) {
+  if (state._searchComposing || e.isComposing || e.keyCode === 229) return;
   try {
     if (NX.suggestKey && NX.suggestKey(e)) { e.stopPropagation(); return; }
   } catch (err) {}
   // 回车立即查询（跳过 500ms 防抖，OneTHU 同款显式提交语义）
   if (e.key === 'Enter') {
     e.preventDefault();
+    NX.cancelSearchInput();
     try { NX.filterCourses(); NX.scheduleServerSearch(true); } catch (err) {}
   }
 });
@@ -645,34 +873,51 @@ $('nextthuxk-search').addEventListener('blur', function () {
   NX._sgBlurT = setTimeout(() => { try { NX.suggestHide && NX.suggestHide(); } catch (e) {} }, 150);
 });
 $('nextthuxk-search-clear').onclick = () => {
+  NX.cancelSearchInput();
   $('nextthuxk-search').value = '';
+  state._browsePage = 1;
   filterCourses();
-  try { NX.suggestHide && NX.suggestHide(); } catch (e) {}
+  NX.scheduleServerSearch(true);
   $('nextthuxk-search').focus();
 };
-$('nx-filter-credits').onchange = filterCourses;
-$('nx-filter-day').onchange = filterCourses;
-$('nx-filter-period').onchange = filterCourses;
-$('nx-filter-conflict').onchange = filterCourses;
-$('nx-filter-reviews').onchange = filterCourses;
-$('nx-sort-by').onchange = filterCourses;
-$('nx-filter-tongshi').onchange = filterCourses;
-$('nx-filter-feature').onchange = filterCourses;
-$('nx-filter-grade-filter').onchange = filterCourses;
-$('nx-filter-bksrem').onchange = filterCourses;
-$('nx-filter-yjsrem').onchange = filterCourses;
-$('nx-filter-xknote').oninput = NX.debounce(NX.filterCourses, 120);
-$('nextthuxk-sem').onclick = async () => {
-  const s = prompt('修改学期（格式：2026-2027-1）：', state.SEM);
-  if (s && s.trim()) {
-    state.SEM = s.trim();
-    await store.set('sem', state.SEM);
-    $('nextthuxk-sem').textContent = state.SEM;
-    await store.set('staticData', null);
-    // 等待进行中的旧 launch 结束（其会在 SEM 已变时弃写缓存），再以新学期重启
-    while (state.launching) await new Promise(r => setTimeout(r, 200));
-    NX.launch();
+$('nx-filter-credits').onchange = () => { NX.updateFilterBadge && NX.updateFilterBadge(); filterCourses(); };
+const onFilterChanged = () => {
+  // 在培养方案页激活服务端高级筛选时，自动切到「全部」展示筛选结果（OneTHU Courses.tsx:695 同款）
+  const activeChip = shadow.querySelector('.nx-chip.on')?.dataset.f;
+  const hasServerFilter = ['nx-filter-tongshi', 'nx-filter-feature', 'nx-filter-grade-filter', 'nx-filter-day', 'nx-filter-period', 'nx-filter-bksrem', 'nx-filter-yjsrem']
+    .some(id => ($(id)?.value || '').trim());
+  if (activeChip === 'plan' && hasServerFilter) {
+    state._userPickedChip = true;
+    shadow.querySelectorAll('.nx-chip').forEach(c => c.classList.toggle('on', c.dataset.f === 'all'));
   }
+  NX.updateFilterBadge && NX.updateFilterBadge();
+  filterCourses();
+};
+$('nx-filter-day').onchange = onFilterChanged;
+$('nx-filter-period').onchange = onFilterChanged;
+$('nx-filter-conflict').onchange = onFilterChanged;
+$('nx-filter-reviews').onchange = onFilterChanged;
+$('nx-sort-by').onchange = onFilterChanged;
+$('nx-filter-tongshi').onchange = onFilterChanged;
+$('nx-filter-feature').onchange = onFilterChanged;
+$('nx-filter-grade-filter').onchange = onFilterChanged;
+$('nx-filter-bksrem').onchange = onFilterChanged;
+$('nx-filter-yjsrem').onchange = onFilterChanged;
+$('nx-filter-xknote').oninput = NX.debounce(onFilterChanged, 120);
+$('nextthuxk-sem').onchange = async function () {
+  const s = (this.value || '').trim();
+  if (!s || s === state.SEM) return;
+  state._semManualPick = true;
+  state.SEM = s;
+  state._searchRows = null;
+  state._serverSig = null;
+  state._browsePage = 1;
+  state.volMap = null;
+  await store.set('sem', state.SEM);
+  await store.set('staticData', null);
+  // 等待进行中的旧 launch 结束（其会在 SEM 已变时弃写缓存），再以新学期重启
+  while (state.launching) await new Promise(r => setTimeout(r, 200));
+  NX.launch();
 };
 $('nextthuxk-grade').onclick = async () => {
   const g = prompt('修改年级（仅影响 AI 对体育课的推荐，不影响其他功能）\n\n1=大一 2=大二 3=大三 4=大四：', String(state.GRADE));
@@ -693,17 +938,195 @@ $('nextthuxk-check-update').onclick = async () => {
   if (!$('nextthuxk-update-banner') && !$('nextthuxk-danger-banner')) {
     const toast = document.createElement('div');
     toast.id = 'nextthuxk-update-banner';
-    toast.innerHTML = '<div class="nx-lg-banner"><span>当前已是最新版本 <b style="color:#07c160">v' + NX.CUR_VER + '</b></span><button onclick="this.closest(\'#nextthuxk-update-banner\').remove()" style="background:none;border:none;color:inherit;cursor:pointer;font-size:15px;">✕</button></div>';
+    toast.innerHTML = '<div class="nx-lg-banner"><span>当前已是最新版本 <b style="color:#137347">v' + NX.CUR_VER + '</b></span><button onclick="this.closest(\'#nextthuxk-update-banner\').remove()" style="background:none;border:none;color:inherit;cursor:pointer;font-size:15px;">✕</button></div>';
     $('nextthuxk-dashboard')?.prepend(toast);
   }
 };
 shadow.querySelectorAll('.nx-chip').forEach(chip => {
   chip.onclick = () => {
+    state._userPickedChip = true;
     shadow.querySelectorAll('.nx-chip').forEach(c => c.classList.remove('on'));
     chip.classList.add('on');
     filterCourses();
   };
 });
+// ─── OneTHU Studio Stats, Resizable Two-Column Split & Right Tabs ───
+NX.updateStudioStats = function () {
+  const sel = (state.allCourses || []).filter(c => c.selected);
+  const selCr = sel.reduce((s, c) => s + (Number(c.credits) || 0), 0);
+  const selPill = $('nx-stat-selected');
+  if (selPill) selPill.textContent = '已选 ' + sel.length + ' 门 · ' + selCr + ' 学分';
+
+  const planPill = $('nx-stat-plan');
+  if (planPill) {
+    if ((state.planData || []).length > 0 && NX.checkPlanCoverage) {
+      const cov = NX.checkPlanCoverage();
+      const totalCr = cov.reduce((s, c) => s + (Number(c.credits) || 0), 0);
+      const covCr = cov.filter(c => c.covered).reduce((s, c) => s + (Number(c.credits) || 0), 0);
+      planPill.textContent = '培养方案 ' + covCr + '/' + totalCr + ' 学分';
+      planPill.style.display = '';
+    } else {
+      planPill.style.display = 'none';
+    }
+  }
+
+  const stageLen = (state.stageCart || []).length;
+  const draftLen = (state.savedDrafts || []).length;
+  const stagePill = $('nx-stat-stage');
+  if (stagePill) {
+    stagePill.textContent = '暂存 ' + stageLen + ' 门 · 草稿 ' + draftLen + ' 份';
+    stagePill.classList.toggle('is-accent', stageLen > 0);
+  }
+
+  const pvDraftBtn = $('nx-pv-mode-draft');
+  if (pvDraftBtn) {
+    pvDraftBtn.style.display = draftLen > 0 ? '' : 'none';
+    pvDraftBtn.textContent = '草稿 (' + draftLen + ')';
+  }
+};
+
+if ($('nx-stat-selected')) {
+  $('nx-stat-selected').onclick = () => {
+    const ch = shadow.querySelector('.nx-chip[data-f="selected"]');
+    if (ch) ch.click();
+  };
+}
+if ($('nx-stat-plan')) {
+  $('nx-stat-plan').onclick = () => {
+    const ch = shadow.querySelector('.nx-chip[data-f="plan"]');
+    if (ch) ch.click();
+  };
+}
+if ($('nx-stat-stage')) {
+  $('nx-stat-stage').onclick = () => NX.switchRightTab('stage');
+}
+
+// Resizable vertical divider (OneTHU Courses.tsx 42% / 58% default)
+{
+  const mainEl = $('nx-two-col');
+  const leftEl = $('nx-left-col');
+  const divEl = $('nx-col-divider');
+  let splitPct = 42;
+  try {
+    const saved = Number(localStorage.getItem('nextthuxk.split.v1'));
+    if (Number.isFinite(saved) && saved >= 24 && saved <= 70) splitPct = saved;
+  } catch (e) {}
+  const applySplit = pct => {
+    splitPct = Math.min(70, Math.max(24, pct));
+    if (leftEl) leftEl.style.flexBasis = splitPct.toFixed(1) + '%';
+    try { localStorage.setItem('nextthuxk.split.v1', splitPct.toFixed(1)); } catch (e) {}
+  };
+  applySplit(splitPct);
+  if (divEl && mainEl) {
+    let dragging = false;
+    divEl.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      dragging = true;
+      divEl.classList.add('is-dragging');
+      divEl.setPointerCapture && divEl.setPointerCapture(e.pointerId);
+    });
+    divEl.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const rect = mainEl.getBoundingClientRect();
+      if (!rect || rect.width < 320) return;
+      applySplit(((e.clientX - rect.left) / rect.width) * 100);
+    });
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      divEl.classList.remove('is-dragging');
+    };
+    divEl.addEventListener('pointerup', endDrag);
+    divEl.addEventListener('pointercancel', endDrag);
+    divEl.addEventListener('dblclick', () => applySplit(42));
+  }
+}
+
+NX.switchRightTab = function (tab) {
+  if (tab === 'plan') {
+    const ch = shadow.querySelector('.nx-chip[data-f="plan"]');
+    if (ch) ch.click();
+    return;
+  }
+  const valid = ['preview', 'stage', 'drafts', 'ai'].includes(tab) ? tab : 'preview';
+  state.rightTab = valid;
+  shadow.querySelectorAll('.nx-rtab').forEach(btn => {
+    const on = btn.dataset.rtab === valid;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  shadow.querySelectorAll('.nx-rtab-pane').forEach(pane => {
+    pane.classList.toggle('active', pane.dataset.rtabPane === valid);
+  });
+};
+shadow.querySelectorAll('.nx-rtab').forEach(btn => {
+  btn.onclick = () => NX.switchRightTab(btn.dataset.rtab);
+});
+
+// Preview mode segmented switch (当前已选 | 预览暂存 | 草稿)
+if ($('nx-pv-mode-selected')) {
+  $('nx-pv-mode-selected').onclick = () => {
+    renderPreviewTT(
+      state.allCourses.filter(c => c.selected).concat(state.candidateCourses.filter(cc => !state.allCourses.some(ac => ac.selected && ac.code === cc.code))),
+      '当前已选'
+    );
+  };
+}
+if ($('nx-pv-mode-stage')) {
+  $('nx-pv-mode-stage').onclick = () => {
+    if (!state.stageCart.length) {
+      state.previewMode = 'stage';
+      renderPreviewTT([], '暂存区预览');
+      return;
+    }
+    state.previewMode = 'stage';
+    renderPreviewTT(state.stageCart, '暂存区预览');
+  };
+}
+if ($('nx-pv-mode-draft')) {
+  $('nx-pv-mode-draft').onclick = () => {
+    const drafts = state.savedDrafts || [];
+    if (!drafts.length) return;
+    const idx = (state.previewDraftIdx >= 0 && state.previewDraftIdx < drafts.length) ? state.previewDraftIdx : 0;
+    state.previewDraftIdx = idx;
+    state.previewMode = 'draft';
+    renderPreviewTT(drafts[idx].courses || [], '草稿「' + drafts[idx].name + '」预览');
+  };
+}
+if ($('nx-draft-save-cur')) {
+  $('nx-draft-save-cur').onclick = NX.saveSelectedAsDraft;
+}
+
+const applyTheme = theme => {
+  const isDark = theme === 'dark';
+  const inner = $('nextthuxk-inner');
+  if (inner) inner.dataset.theme = isDark ? 'dark' : 'light';
+  const tb = $('nextthuxk-theme');
+  if (tb) tb.textContent = isDark ? '深色' : '浅色';
+};
+try { applyTheme(localStorage.getItem('nextthuxk:theme') || 'light'); } catch (e) {}
+if ($('nextthuxk-theme')) {
+  $('nextthuxk-theme').onclick = () => {
+    const cur = $('nextthuxk-inner')?.dataset.theme === 'dark' ? 'dark' : 'light';
+    const next = cur === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    try { localStorage.setItem('nextthuxk:theme', next); } catch (e) {}
+  };
+}
+
+// ─── AI Config Live Preview & Auto-Save ──────────────────────
+['nextthuxk-ai-format', 'nextthuxk-ai-url-mode'].forEach(id => {
+  const el = $(id);
+  if (el) el.onchange = () => { NX.syncAiConfigUi && NX.syncAiConfigUi(); NX.saveAiConfig && NX.saveAiConfig(); };
+});
+['nextthuxk-api', 'nextthuxk-model', 'nextthuxk-token', 'nextthuxk-pref'].forEach(id => {
+  const el = $(id);
+  if (!el) return;
+  el.addEventListener('input', () => { if (id === 'nextthuxk-api' && NX.syncAiConfigUi) NX.syncAiConfigUi(); });
+  el.addEventListener('change', () => { NX.syncAiConfigUi && NX.syncAiConfigUi(); NX.saveAiConfig && NX.saveAiConfig(); });
+});
+if (NX.syncAiConfigUi) NX.syncAiConfigUi();
+
 $('nextthuxk-ai').onclick = NX.callAI;
 $('nextthuxk-ai-search').onclick = NX.aiSearch;
 $('nextthuxk-save-draft').onclick = NX.saveDraft;
@@ -713,6 +1136,7 @@ $('nextthuxk-preview-stage').onclick = () => {
   if (!state.stageCart.length) { showXkResult({ ok: false, msg: '暂存区没有课程' }); return; }
   state.previewMode = 'stage';
   renderPreviewTT(state.stageCart, '暂存区预览');
+  NX.switchRightTab('preview');
 };
 $('nextthuxk-add-manual').onclick = NX.showManualEventModal;
 $('nextthuxk-import').onclick = () => {
