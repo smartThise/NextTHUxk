@@ -73,7 +73,8 @@ NX.parseVolArr = function (s) {
 
 NX.calcProb = function (course, flag, zy) {
   const cap = parseInt(course.volCapacity || course.capacity || 0, 10) || 0;
-  if (!cap) return { prob: -1, label: '无数据', color: '#8c8c86' };
+  const rxV = NX.parseVolArr(course.volOptional);
+  if (!cap || (zy === 0 && (flag !== 'rx' || !rxV?.priority))) return { prob: -1, label: '无数据', color: '#8c8c86' };
 
   const zyIdx = zy - 1;
 
@@ -89,7 +90,6 @@ NX.calcProb = function (course, flag, zy) {
   // 必修/限选/任选：全局级联
   const bxV = NX.parseVolArr(course.volRequired);
   const xxV = NX.parseVolArr(course.volElective);
-  const rxV = NX.parseVolArr(course.volOptional);
 
   let rem = cap;
 
@@ -115,6 +115,7 @@ NX.calcProb = function (course, flag, zy) {
   if (rxV) {
     const pri = rxV.priority || 0;
     if (flag === 'rx') {
+      if (zy === 0) return NX.probResult(rem, pri);
       rem -= pri;
       for (let i = 0; i < zyIdx; i++) rem -= rxV[i];
       return NX.probResult(rem, rxV[zyIdx]);
@@ -168,6 +169,14 @@ NX.currentProbMeta = function (course, flag, zy) {
   };
 };
 
+NX.selectedProbMeta = function (course) {
+  const selected = NX.getCourse(course.code, course.seq) || course;
+  const priority = selected.priorityVolunteer === true;
+  const flag = priority ? 'rx' : NX.typeCodeToFlag(selected.typeCode || course.typeCode);
+  const zy = priority ? 0 : selected.zy || 3;
+  return NX.currentProbMeta(course, flag, zy);
+};
+
 NX.currentProbLine = function (course, flag, zy) {
   const { esc } = NX;
   const p = NX.currentProbMeta(course, flag, zy);
@@ -194,13 +203,7 @@ NX.fullProbGrid = function (courseOrAc, bf) {
       const rxV = NX.parseVolArr(courseOrAc.volOptional);
       const pri = rxV && rxV.priority;
       if (pri > 0) {
-        const cap = parseInt(courseOrAc.volCapacity || courseOrAc.capacity || 0, 10) || 0;
-        let rem = cap;
-        const bxV = NX.parseVolArr(courseOrAc.volRequired);
-        const xxV = NX.parseVolArr(courseOrAc.volElective);
-        if (bxV) for (let i = 0; i < 3; i++) rem -= bxV[i];
-        if (xxV) for (let i = 0; i < 3; i++) rem -= xxV[i];
-        const p = NX.probResult(rem, pri);
+        const p = NX.calcProb(courseOrAc, 'rx', 0);
         const priCls = p.prob < 0 ? ' is-muted' : p.prob >= 0.8 ? ' is-hi' : p.prob >= 0.5 ? ' is-mid' : ' is-low';
         priNote = '<div class="nx-pm-pri">任选优先志愿：<strong class="nx-pm-val' + priCls + '">' + p.label + '</strong>' + (p.ratioLabel && p.ratioLabel !== '无数据' ? ' <span>(' + p.ratioLabel + ')</span>' : '') + '</div>';
       }

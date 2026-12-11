@@ -28,7 +28,7 @@ function load(fetch) {
     setTimeout, clearTimeout, fetch,
     DOMParser: class { parseFromString(html) { return { html }; } },
   });
-  for (const name of ['src/config.js', 'src/data.js', 'src/render.js']) {
+  for (const name of ['src/config.js', 'src/data.js', 'src/state.js', 'src/render.js']) {
     vm.runInContext(fs.readFileSync(path.join(root, name), 'utf8'), context, { filename: name });
   }
   const { NX } = context;
@@ -43,13 +43,59 @@ function load(fetch) {
   NX.mergeServerRows = () => 0;
   NX.renderStageCart = () => {};
   NX.highlightJumpTarget = () => {};
+  const filterCourses = NX.filterCourses;
   NX.filterCourses = () => {};
   const query = value => {
     element('nextthuxk-search').value = value;
     NX.state._serverSig = NX.serverSigOf();
   };
-  return { NX, context, query, element };
+  return { NX, context, query, element, filterCourses };
 }
+
+test('returning to the catalog from a local tab loads the catalog with the same filter signature', () => {
+  const { NX, element, filterCourses } = load();
+  let chip = 'selected';
+  let searches = 0;
+  NX.state.shadow.querySelector = () => ({ dataset: { f: chip } });
+  NX.renderCourses = () => {};
+  NX.updateSearchClear = () => {};
+  NX.scheduleServerSearch = () => { searches++; };
+  element('nx-filter-weekdays').querySelectorAll = () => [{ value: '1' }, { value: '3' }];
+  filterCourses();
+  assert.equal(searches, 0);
+  chip = 'all';
+  filterCourses();
+  assert.equal(searches, 1);
+});
+
+test('weekday combinations stay local while a single included day uses the catalog filter', async () => {
+  const requests = [];
+  const { NX, element, query } = load(async url => { requests.push(new URL(url)); return response(page('course', 100)); });
+  const filter = element('nx-filter-weekdays');
+  filter.querySelectorAll = () => [{ value: '1' }];
+  assert.equal(NX.buildSearchOpts().weekday, '1');
+  filter.querySelectorAll = () => [{ value: '1' }, { value: '3' }];
+  assert.equal(NX.buildSearchOpts().weekday, '');
+  element('nx-filter-day-mode').value = 'exclude';
+  filter.querySelectorAll = () => [{ value: '1' }];
+  assert.equal(NX.buildSearchOpts().weekday, '');
+  query('');
+  await NX.runServerSearch();
+  const catalog = requests.filter(url => url.searchParams.has('p_skxq'));
+  assert.equal(catalog.length, 1);
+  assert.equal(catalog[0].searchParams.get('p_skxq'), '');
+});
+
+test('weekday inclusion matches any selected day and exclusion rejects every class that meets on a blocked day', () => {
+  const { NX } = load();
+  const match = (time, days, exclude, period = 0) => NX.matchesScheduleFilter({ time }, { days, exclude }, period);
+  assert.equal(match('1-2(全周),3-4(全周)', [1, 4], false), true);
+  assert.equal(match('1-2(全周),3-4(全周)', [1, 4], false, 4), false);
+  assert.equal(match('1-2(全周),3-4(全周)', [1, 4], true, 4), false);
+  assert.equal(match('1-2(全周),3-4(全周)', [2, 4], true, 4), true);
+  assert.equal(match('', [2, 4], true), false);
+  assert.equal(NX.matchesScheduleFilter({ xkTextNote: '星期日 09:00–10:35' }, { days: [7], exclude: false }, 0), true);
+});
 
 test('a nonexistent course stops after the empty result and one teacher fallback', async () => {
   const requests = [];

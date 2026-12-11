@@ -58,6 +58,7 @@ const HTML = `
         <div class="nx-modal-title" id="nextthuxk-modal-title">课程详情</div>
         <button class="nx-modal-close" id="nextthuxk-modal-close">✕</button>
       </div>
+      <div id="nextthuxk-modal-volunteer" class="nx-modal-volunteer"></div>
       <div class="nx-modal-body" id="nextthuxk-modal-body"><div class="nx-modal-loading">加载中…</div></div>
     </div>
   </div>
@@ -129,10 +130,17 @@ const HTML = `
             <button class="nx-chip" data-f="queue">我的队列</button>
           </div>
           <div id="nx-filter-body" class="nx-filter-details" style="display:none">
+            <fieldset class="nx-weekday-filter" id="nx-filter-weekdays">
+              <legend>上课星期</legend>
+              <div class="nx-weekday-options">
+                ${[...'一二三四五六日'].map((day, i) => `<label class="nx-weekday-option"><input type="checkbox" value="${i + 1}"><span>周${day}</span></label>`).join('')}
+                <select id="nx-filter-day-mode" class="nx-zy-select" aria-label="星期筛选方式"><option value="include">包含所选</option><option value="exclude">排除所选</option></select>
+                <button id="nx-filter-day-clear" type="button" class="nx-stage-btn" disabled>清空</button>
+              </div>
+            </fieldset>
             <div class="nx-filter-grid">
               <select id="nx-filter-conflict" class="nx-zy-select"><option value="">不限制冲突</option><option value="noconflict">仅无冲突</option><option value="conflict">仅冲突</option></select>
               <select id="nx-filter-credits" class="nx-zy-select"><option value="">全部学分</option><option value="1">1学分</option><option value="2">2学分</option><option value="3">3学分</option><option value="4">4学分</option><option value="5+">5+学分</option></select>
-              <select id="nx-filter-day" class="nx-zy-select"><option value="">不限星期</option><option value="1">周一</option><option value="2">周二</option><option value="3">周三</option><option value="4">周四</option><option value="5">周五</option><option value="6">周六</option><option value="7">周日</option></select>
               <select id="nx-filter-period" class="nx-zy-select"><option value="">不限大节</option><option value="1">第1大节</option><option value="2">第2大节</option><option value="3">第3大节</option><option value="4">第4大节</option><option value="5">第5大节</option><option value="6">第6大节</option></select>
               <select id="nx-filter-reviews" class="nx-zy-select"><option value="">社区评价: 不限</option><option value="has">有点评</option><option value="cnt5">点评≥5条</option><option value="r45">★≥4.5 好评</option><option value="r40">★≥4.0</option><option value="low">★≤3.0 避雷线</option></select>
               <select id="nx-sort-by" class="nx-zy-select"><option value="">排序: 默认目录序</option><option value="rate_desc">社区评分 高→低</option><option value="rate_asc">社区评分 低→高</option><option value="cnt_desc">点评数 多→少</option></select>
@@ -143,7 +151,7 @@ const HTML = `
               <select id="nx-filter-yjsrem" class="nx-zy-select"><option value="">研院余量: 不限</option><option value=">0">研究生余量&gt;0</option></select>
             </div>
             <input type="text" id="nx-filter-xknote" class="nx-inp" style="padding:7px 11px;font-size:12px" placeholder="选课文字说明搜索（关键词过滤）">
-            <div class="nx-filter-hint">ℹ️ 北大 / 北外跨校课程时间为通知附件形式（含单双周），无法按星期 / 大节筛选搜索</div>
+            <div class="nx-filter-hint">时间筛选仅显示能识别上课时间的课程。跨校课程请以通知为准。</div>
           </div>
         </div>
         <div class="nx-list" id="nextthuxk-list"><div class="nx-empty">点击右下角「NextTHUxk」按钮开始</div></div>
@@ -300,6 +308,13 @@ state.$ = id => shadow.getElementById(id);
 
 shadow.innerHTML = '<style>' + cssText + '</style>' + HTML;
 const $ = state.$;
+
+shadow.addEventListener('click', ev => {
+  const button = ev.target.closest('button.nx-vol-btn[data-target-zy]');
+  if (!button) return;
+  ev.stopPropagation();
+  NX.handleVolunteerAdjustment(button);
+}, true);
 
 // ─── WebVPN 站点识别（#21）────────────────────────────────────
 // 解密 /{protocol}/{encoded-host}/ 中的主机段（WebVPN: AES-128-CBC, key=iv="wrdvpnisthebest!"），
@@ -772,8 +787,8 @@ $('nextthuxk-exit').onclick = () => toggle(false);
 // 筛选栏折叠（OneTHU Courses.tsx 同款：分类 chips 常显，「更多筛选」展开 3 列高级筛选网格）
 {
   const ft = $('nx-filter-toggle'), fb = $('nx-filter-body');
-  const countActiveFilters = () => [
-    'nx-filter-conflict', 'nx-filter-credits', 'nx-filter-day', 'nx-filter-period',
+  const countActiveFilters = () => Number(NX.weekdayFilter().days.length > 0) + [
+    'nx-filter-conflict', 'nx-filter-credits', 'nx-filter-period',
     'nx-filter-reviews', 'nx-sort-by', 'nx-filter-tongshi', 'nx-filter-feature',
     'nx-filter-grade-filter', 'nx-filter-bksrem', 'nx-filter-yjsrem', 'nx-filter-xknote',
   ].filter(id => ($(id)?.value || '').trim()).length;
@@ -884,16 +899,26 @@ $('nx-filter-credits').onchange = () => { NX.updateFilterBadge && NX.updateFilte
 const onFilterChanged = () => {
   // 在培养方案页激活服务端高级筛选时，自动切到「全部」展示筛选结果（OneTHU Courses.tsx:695 同款）
   const activeChip = shadow.querySelector('.nx-chip.on')?.dataset.f;
-  const hasServerFilter = ['nx-filter-tongshi', 'nx-filter-feature', 'nx-filter-grade-filter', 'nx-filter-day', 'nx-filter-period', 'nx-filter-bksrem', 'nx-filter-yjsrem']
+  const hasWeekdays = NX.weekdayFilter().days.length > 0;
+  const hasServerFilter = ['nx-filter-tongshi', 'nx-filter-feature', 'nx-filter-grade-filter', 'nx-filter-period', 'nx-filter-bksrem', 'nx-filter-yjsrem']
     .some(id => ($(id)?.value || '').trim());
-  if (activeChip === 'plan' && hasServerFilter) {
+  if (activeChip === 'plan' && (hasServerFilter || hasWeekdays)) {
     state._userPickedChip = true;
     shadow.querySelectorAll('.nx-chip').forEach(c => c.classList.toggle('on', c.dataset.f === 'all'));
   }
+  $('nx-filter-day-clear').disabled = !hasWeekdays;
   NX.updateFilterBadge && NX.updateFilterBadge();
   filterCourses();
 };
-$('nx-filter-day').onchange = onFilterChanged;
+$('nx-filter-weekdays').onchange = () => {
+  state._browsePage = 1;
+  state._uiPage = 1;
+  onFilterChanged();
+};
+$('nx-filter-day-clear').onclick = () => {
+  $('nx-filter-weekdays').querySelectorAll('input:checked').forEach(input => { input.checked = false; });
+  $('nx-filter-weekdays').onchange();
+};
 $('nx-filter-period').onchange = onFilterChanged;
 $('nx-filter-conflict').onchange = onFilterChanged;
 $('nx-filter-reviews').onchange = onFilterChanged;

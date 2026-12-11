@@ -592,6 +592,38 @@
   padding-top: 8px;
   border-top: 1px solid var(--nx-line);
 }
+.nx-weekday-filter {
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+.nx-weekday-filter legend {
+  padding: 0 0 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--nx-ink-soft);
+}
+.nx-weekday-options { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.nx-weekday-option { position: relative; cursor: pointer; }
+.nx-weekday-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.nx-weekday-option span {
+  display: block;
+  padding: 3px 7px;
+  border: 1px solid var(--nx-line);
+  border-radius: 7px;
+  color: var(--nx-ink-soft);
+  background: var(--nx-well);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.nx-weekday-option input:checked + span {
+  background: var(--nx-accent);
+  color: var(--nx-on-accent);
+  border-color: var(--nx-accent);
+}
+.nx-weekday-option input:focus-visible + span { outline: 2px solid var(--nx-accent); outline-offset: 2px; }
+#nx-filter-day-clear { padding-inline: 7px; }
 .nx-filter-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1067,6 +1099,15 @@
   border-radius: 8px;
 }
 .nx-vol-btn:disabled { opacity: 0.32; cursor: not-allowed; }
+.nx-vol-controls, .nx-pv-undet-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.nx-plan-volunteers { margin-top: 5px; }
+.nx-modal-volunteer:not(:empty) { padding: 10px 16px 0; }
+.nx-draft-row:has(.nx-vol-controls), .nx-stage-sec-controls { flex-wrap: wrap; }
+.nx-draft-row > .nx-vol-controls { flex-basis: 100%; }
 
 /* ── Right Workbench: Floating 4-Tab Bar + Floating Cards ── */
 .nx-rtabs-bar { flex-shrink: 0; }
@@ -1333,7 +1374,7 @@
 }
 .nx-pv-hline:first-child { border-top: 0; }
 
-/* Vibrant Solid OneTHU Schedule Course Blocks */
+/* 选课预览课块按概率或实时状态着色。 */
 .nx-tta-b {
   position: absolute;
   z-index: 2;
@@ -1354,7 +1395,10 @@
   z-index: 10;
 }
 .nx-tta-b.is-compact { padding: 2px 5px; gap: 0; }
-.nx-tta-b.is-cand { background: #c47a13; color: #ffffff; }
+.nx-tta-b[data-tone="success"] { background: var(--nx-green); }
+.nx-tta-b[data-tone="warning"] { background: #facc15; color: #382900; }
+.nx-tta-b[data-tone="error"] { background: var(--nx-red); }
+#nextthuxk-inner[data-theme="dark"] .nx-tta-b:is([data-tone="success"], [data-tone="error"]) { color: var(--nx-paper); }
 .nx-tta-b.is-manual {
   background: var(--nx-well);
   color: var(--nx-ink-soft);
@@ -1371,6 +1415,7 @@
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
+  min-height: 0;
   overflow: hidden;
   font-size: 11px;
   font-weight: 700;
@@ -1378,7 +1423,21 @@
   word-break: break-word;
   color: inherit;
 }
+.nx-pv-block-status {
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.nx-tta-b.is-compact :is(.nx-pv-block-title, .nx-pv-block-status) { line-height: 1.05; }
+.nx-tta-b.is-compact .nx-pv-block-title { -webkit-line-clamp: 1; }
 .nx-pv-block-sub {
+  min-height: 0;
+  flex-shrink: 4;
   font-size: 10px;
   line-height: 1.22;
   opacity: 0.9;
@@ -1417,6 +1476,22 @@
 }
 .nx-tta-b:hover .nx-tta-x { opacity: 1; }
 .nx-tta-x:hover { background: var(--nx-red); color: #ffffff; }
+.nx-pv-vol-controls {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  gap: 2px;
+  padding: 1px;
+  border-radius: 6px;
+  background: var(--nx-surface-solid);
+  opacity: 0;
+  pointer-events: none;
+}
+.nx-tta-b:is(:hover, :focus-within) .nx-pv-vol-controls { opacity: 1; pointer-events: auto; }
+.nx-pv-vol-controls .nx-vol-btn { width: 18px; height: 18px; border-radius: 5px; font-size: 9px; }
+@media (hover: none) {
+  .nx-pv-vol-controls { opacity: 1; pointer-events: auto; }
+}
 
 .nx-pv-strip {
   display: flex;

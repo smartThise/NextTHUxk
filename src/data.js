@@ -1146,7 +1146,8 @@ NX.fetchSelectedCourses = async function () {
       const cell2 = cell(2) || '';
       const zyFromCell = cell2.match(/第([一二三])志愿/);
       const isSportsCourse = !cell(1) && zyFromCell;
-      const zyNum = zyInfo.zy || (zyFromCell ? ({ '一': 1, '二': 2, '三': 3 }[zyFromCell[1]]) : 0);
+      const priorityVolunteer = cell2.includes('优先志愿') && (cell(1) === '任选' || zyInfo.typeCode === '007');
+      const zyNum = priorityVolunteer ? 0 : zyInfo.zy || (zyFromCell ? ({ '一': 1, '二': 2, '三': 3 }[zyFromCell[1]]) : 0);
       const typeLabel = isSportsCourse ? '体育' : (cell(1) || zyInfo.typeLabel || '');
       // 2026-2027-1 起已选表列序变更（OneTHU 样本实证）：课号独立成列 →
       // cell(3)=课号、cell(4)=课名。自适应取第一个非纯数字候选格，新旧列序
@@ -1157,7 +1158,8 @@ NX.fetchSelectedCourses = async function () {
         time: cell(6) || cell(3), credits: NX.creditsOf(code, parseFloat(cell(8) || cell(4)) || 0),
         typeLabel,
         zy: zyNum,
-        typeCode: isSportsCourse ? 'ty' : (zyInfo.typeCode || ''),
+        priorityVolunteer,
+        typeCode: priorityVolunteer ? '007' : isSportsCourse ? 'ty' : (zyInfo.typeCode || ''),
       });
     });
     console.log(NX.TAG, 'selected courses:', selected.length);

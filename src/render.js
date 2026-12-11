@@ -19,15 +19,6 @@ NX.SLOT_RANGE = [
 NX.PV_PX_PER_MIN = 0.72;
 NX.PV_AXIS_BEGIN = 8 * 60;
 NX.PV_AXIS_END = NX.pvToMin(PV_END[14]);
-/** 课块配色（无概率色时按课名稳定取色，同 OneTHU 正式课表） */
-const PV_PALETTE = ['#5a6ee6', '#2f7df2', '#178f75', '#d46c42', '#9e50c4', '#2486c2', '#b38012', '#399659', '#c44b79', '#6c56de'];
-NX.pvColorOf = function (name) {
-  let h = 0;
-  const s = String(name || '');
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return PV_PALETTE[h % PV_PALETTE.length] || '#6d7ff0';
-};
-
 // ─── THUbook 评分徽章（有数据才出现；按分数段分色便于扫读）──
 // ≥4.5 神课绿 · 4.0~4.4 优质靛蓝 · 3.0~3.9 一般琥珀 · <3.0 避课红
 NX.tbBadgeHtml = function (c) {
@@ -56,6 +47,25 @@ NX.tbBadgeHtml = function (c) {
 // 数十万 DOM 节点 + 每按钮闭包，是内存占用巨大/卡顿的主因）
 NX.RENDER_CHUNK = 80;
 
+NX.volunteerControlsHtml = function (course, label = '教务', compact = false) {
+  if (!course?.selected) return '';
+  const zy = Number(course.zy);
+  const current = course.priorityVolunteer ? '优先志愿' : zy >= 1 && zy <= 3 ? '第' + zy + '志愿' : '';
+  if (!current) return '';
+  const { esc, canAdjustZy } = NX;
+  const description = label + ' · ' + current;
+  const buttons = course.priorityVolunteer ? '' : [zy - 1, zy + 1].filter(target => target >= 1 && target <= 3).map(target => {
+    const allowed = canAdjustZy(course.code, course.seq, target);
+    const title = '教务 ' + course.name + '：' + current + ' → 第' + target + '志愿' + (allowed ? '' : '（名额已满）');
+    return '<button type="button" class="nx-vol-btn" data-code="' + esc(course.code) + '" data-seq="' + esc(course.seq || '0') +
+      '" data-current-zy="' + zy + '" data-target-zy="' + target + '" title="' + esc(title) + '" aria-label="' + esc(title) + '"' +
+      (allowed ? '' : ' disabled') + '>' + (target < zy ? '▲' : '▼') + '</button>';
+  }).join('');
+  if (compact && !buttons) return '';
+  return '<span class="nx-vol-controls' + (compact ? ' nx-pv-vol-controls' : '') + '" title="' + esc(description) + '">' +
+    (compact ? '' : '<span class="nx-vol-info">' + esc(description) + '</span>') + buttons + '</span>';
+};
+
 NX.courseCardHtml = function (c, ctx) {
   const { esc, state, volColor, fmtVol, baseFlag, allowedFlags, currentProbMeta, fullProbGrid, typeCodeToFlag, findPreviewConflicts } = NX;
   const { queueDataMap, isQueuePhase } = state;
@@ -66,6 +76,8 @@ NX.courseCardHtml = function (c, ctx) {
     qd = { qRemaining: c.remaining, qCapacity: c.capacity, qQueue: 0 };
   }
   const cand = ctx.candMap.get(qKey);
+  const official = NX.getCourse(c.code, c.seq);
+  const selected = official?.selected ? official : null;
   const _org = NX.originOf(c.code);
   const defFlag = baseFlag(c);
   const occ = NX.occupancyOf(c);
@@ -83,8 +95,8 @@ NX.courseCardHtml = function (c, ctx) {
       : (vc.level === 'hard' ? 'nx-tag-no' : vc.level === 'medium' ? 'nx-tag-opt' : vc.level === 'easy' ? 'nx-tag-ok' : 'nx-tag-muted');
     remPillHtml = '<span class="nx-tag ' + remTone + '">余 ' + esc(String(remShown)) + '/' + esc(String(capShown)) + '</span>';
   }
-  const statusPillHtml = c.selected
-    ? '<span class="nx-tag nx-tag-sel">已选' + (c.zy ? '·' + c.zy + '志愿' : '') + '</span>'
+  const statusPillHtml = selected
+    ? '<span class="nx-tag nx-tag-sel">已选' + (selected.priorityVolunteer ? '·优先志愿' : selected.zy ? '·' + selected.zy + '志愿' : '') + '</span>'
     : (c.isCandidate || cand)
       ? '<span class="nx-tag nx-tag-opt">' + (cand && cand.myPos ? '排队第' + cand.myPos : '候选中') + '</span>'
       : c.available
@@ -154,24 +166,19 @@ NX.courseCardHtml = function (c, ctx) {
 
   const probCssColor = p => p.prob < 0 ? 'var(--nx-faint)' : p.prob >= 0.8 ? 'var(--nx-green)' : p.prob >= 0.5 ? 'var(--nx-amber)' : 'var(--nx-red)';
   // ④ 底部专用操作栏：左志愿配置 ｜ 右暂存与选退操作
-  const currentFlag = c.selected ? typeCodeToFlag(c.typeCode) : defFlag;
-  const currentZy = c.selected ? (c.zy || 3) : 3;
+  const currentFlag = defFlag;
+  const currentZy = 3;
   let leftControls = '';
   let rightControls = '';
-  if (c.selected) {
-    const volLabel = c.zy ? '<span class="nx-vol-info">' + esc(c.typeLabel || NX.flagName(currentFlag)) + ' · ' + c.zy + '志愿</span>' : '';
-    const p = currentProbMeta(c, currentFlag, currentZy);
+  if (selected) {
+    const p = NX.selectedProbMeta(c);
     const probInline = isQueuePhase && (qd || cand)
       ? '<span class="nx-inline-prob" style="color:' + (cand ? 'var(--nx-amber)' : qd.qRemaining > 0 ? 'var(--nx-green)' : 'var(--nx-red)') + '">' + (cand ? '排队第' + cand.myPos : qd.qRemaining > 0 ? '余' + qd.qRemaining : '已满') + '</span>'
       : '<span class="nx-inline-prob nx-card-inline-prob" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" style="color:' + probCssColor(p) + '">' + (p.percentLabel || p.label) + '</span>';
-    const canUp = c.zy && c.zy > 1 && NX.canAdjustZy(c.code, c.seq || '0', c.zy - 1);
-    const canDown = c.zy && c.zy < 3 && NX.canAdjustZy(c.code, c.seq || '0', c.zy + 1);
-    const upBtn = canUp ? '<button class="nx-vol-btn" data-dir="up" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-zy="' + c.zy + '">▲</button>' : (c.zy > 1 ? '<button class="nx-vol-btn" disabled title="该志愿名额已满">▲</button>' : '');
-    const downBtn = canDown ? '<button class="nx-vol-btn" data-dir="down" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-zy="' + c.zy + '">▼</button>' : (c.zy < 3 ? '<button class="nx-vol-btn" disabled title="该志愿名额已满">▼</button>' : '');
-    const sFlag = typeCodeToFlag(c.typeCode);
+    const sFlag = typeCodeToFlag(selected.typeCode);
     const inStage = stageSet.has(c.code + '_' + String(c.seq || '0'));
-    leftControls = volLabel + upBtn + downBtn + probInline;
-    rightControls = '<button class="nx-stage-btn nx-add-stage-sel" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-flag="' + sFlag + '" data-zy="' + (c.zy || 3) + '"' + (inStage ? ' disabled' : '') + '>' + (inStage ? '已暂存' : '暂存') + '</button>' +
+    leftControls = NX.volunteerControlsHtml(selected, selected.typeLabel || p.flagLabel) + probInline;
+    rightControls = '<button class="nx-stage-btn nx-add-stage-sel" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-flag="' + sFlag + '" data-zy="' + (selected.zy || 3) + '"' + (inStage ? ' disabled' : '') + '>' + (inStage ? '已暂存' : '暂存') + '</button>' +
       '<button class="nx-drop-btn" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '">退选</button>';
   } else if (c.available) {
     const inStage = stageSet.has(c.code + '_' + String(c.seq || '0'));
@@ -210,7 +217,7 @@ NX.courseCardHtml = function (c, ctx) {
       '<button class="nx-select-btn nx-queue-btn" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '">排队选课</button>';
   }
 
-  return '<div class="nx-card' + (c.selected ? ' nx-selected' : '') + '" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-tid="' + esc(c.teacherId || '') + '" data-teacher="' + esc(c.teacher || '') + '">' +
+  return '<div class="nx-card' + (selected ? ' nx-selected' : '') + '" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-tid="' + esc(c.teacherId || '') + '" data-teacher="' + esc(c.teacher || '') + '">' +
     '<div class="nx-card-shell">' +
       '<div class="nx-card-top">' +
         '<div class="nx-card-title-group">' +
@@ -225,7 +232,7 @@ NX.courseCardHtml = function (c, ctx) {
       conflictHtml +
       '<div class="nx-card-mid">' +
         '<div class="nx-card-desc">' +
-          '<div class="nx-card-desc-acts"><button class="nx-detail-btn" data-code="' + esc(c.code) + '" data-tid="' + esc(c.teacherId || '') + '">简介</button>' + tbHtml + '</div>' +
+          '<div class="nx-card-desc-acts"><button class="nx-detail-btn" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-tid="' + esc(c.teacherId || '') + '">简介</button>' + tbHtml + '</div>' +
           noteHtml +
           '<div class="nx-card-detail"><div class="nx-card-detail-inner">' + detail + '</div></div>' +
         '</div>' +
@@ -405,7 +412,7 @@ NX.renderMoreCourses = function () {
 NX.bindCardDelegation = function (el) {
   if (el.dataset.nxDelegated) return;
   el.dataset.nxDelegated = '1';
-  const { showCourseModal, submitCourse, dropCourse, changeVolunteer, addToStage, refreshSelected, showXkResult, baseFlag } = NX;
+  const { showCourseModal, submitCourse, dropCourse, addToStage, refreshSelected, showXkResult, baseFlag } = NX;
   const { showReviewsModal } = NX;
   const syncCardProb = node => {
     const card = node.closest('.nx-card');
@@ -444,7 +451,7 @@ NX.bindCardDelegation = function (el) {
     }
     const cls = btn.classList;
     if (cls.contains('nx-detail-btn')) {
-      showCourseModal(btn.dataset.code, btn.dataset.tid);
+      showCourseModal(btn.dataset.code, btn.dataset.tid, btn.dataset.seq);
     } else if (cls.contains('nx-tb-badge')) {
       if (showReviewsModal) showReviewsModal(btn.dataset.code, btn.dataset.seq);
       return;
@@ -489,20 +496,6 @@ NX.bindCardDelegation = function (el) {
       const flag = actions.querySelector('.nx-type-select')?.value || 'bx';
       const zy = actions.querySelector('.nx-zy-select')?.value || '3';
       NX.addToCurrentDraft(btn.dataset.code, btn.dataset.seq, flag, zy);
-    } else if (cls.contains('nx-vol-btn')) {
-      const curZy = parseInt(btn.dataset.zy) || 1;
-      const targetZy = btn.dataset.dir === 'up' ? curZy - 1 : curZy + 1;
-      if (targetZy < 1) return;
-      btn.disabled = true;
-      changeVolunteer(btn.dataset.code, btn.dataset.seq, targetZy)
-        .then(res => { showXkResult(res); })
-        .catch(err => { showXkResult({ ok: false, msg: err.message }); })
-        // 成功/失败都回读一次：服务端可能已改而响应异常（token/模板文本误判），
-        // 界面必须回到真实志愿，不能停留在旧 ▲▼ 状态。
-        .then(() => refreshSelected().catch(err => {
-          console.warn(NX.TAG, 'refresh after volunteer change:', err);
-        }))
-        .finally(() => { btn.disabled = false; });
     } else if (cls.contains('nx-add-stage')) {
       const actions = btn.closest('.nx-card-actions') || btn.parentElement;
       const flag = actions.querySelector('.nx-type-select')?.value || 'bx';
@@ -527,7 +520,7 @@ NX.bindCardDelegation = function (el) {
 // ─── Timetable Preview ────────────────────────────────────────
 
 NX.renderPreviewTT = function (courses, label) {
-  const { esc, state, typeCodeToFlag, calcProb, probBg, parseTimeSlots, handlePreviewRemove } = NX;
+  const { esc, state, calcProb, parseTimeSlots, handlePreviewRemove } = NX;
   void NX.confirmDrop;
   const { queueDataMap, isQueuePhase, candidateCourses } = state;
   const $ = state.$;
@@ -566,54 +559,50 @@ NX.renderPreviewTT = function (courses, label) {
   const undet = [];
   courses.concat(manualEvents).forEach((c, ci) => {
     const lbl = c.teacher ? c.name + '(' + c.teacher + ')' : c.name;
-    let statusColor = '', probLabel = '', isCand = !!c.isCandidate;
-    const qKey = c.code + '_' + NX.normSeq(c.seq);
-    let qd = queueDataMap[qKey];
-    if (!qd) {
-      const _ac = NX.courseForStage(c);
-      if (_ac) {
-        qd = queueDataMap[_ac.code + '_' + NX.normSeq(_ac.seq)];
-        if (!qd && _ac.capacity > 0 && _ac.remaining !== undefined) qd = { qRemaining: _ac.remaining, qCapacity: _ac.capacity, qQueue: 0 };
-      }
-    }
-    const cand = candidateCourses.find(cc => cc.code === c.code && NX.normSeq(cc.seq) === NX.normSeq(c.seq || '0'));
+    const selectedView = state.previewMode === 'selected';
+    const ac = c.manual || (selectedView && !isQueuePhase) ? undefined : NX.courseForStage(c);
+    const cand = candidateCourses.find(cc => cc.code === c.code && NX.normSeq(cc.seq) === NX.normSeq(c.seq));
     const st = state.previewMode === 'selected' ? null : NX.stageStatusOf(c);
+    const isCand = !!c.isCandidate || st?.type === 'cand';
+    let tone = 'warning', statusLabel = '无数据';
     if (c.manual) {
-      probLabel = '自定义';
-    } else if (st && st.type === 'sel') {
-      probLabel = '已选';
-    } else if (st && st.type === 'cand') {
-      isCand = true;
-      probLabel = st.myPos ? '排队#' + st.myPos : '候选中';
-    } else if (c.isCandidate && cand && cand.myPos) {
-      isCand = true;
-      probLabel = '排队#' + cand.myPos;
-    } else if (c.isCandidate) {
-      isCand = true;
-      probLabel = '候选中';
+      tone = '';
+      statusLabel = '自定义';
+    } else if (isCand) {
+      const pos = st?.myPos || cand?.myPos;
+      statusLabel = pos ? '排队#' + pos : '候选中';
     } else if (isQueuePhase) {
-      if (state.previewMode === 'selected') {
-        probLabel = '已选';
-      } else if (qd) {
-        if (qd.qRemaining > 0) probLabel = '余' + qd.qRemaining;
-        else if (qd.qQueue > 0) probLabel = '队' + qd.qQueue + '人';
-        else probLabel = '已满';
+      if (selectedView || st?.type === 'sel') {
+        tone = 'success';
+        statusLabel = '已选';
+      } else {
+        const qd = queueDataMap[c.code + '_' + NX.normSeq(c.seq)] ?? (ac && queueDataMap[ac.code + '_' + NX.normSeq(ac.seq)]);
+        const remaining = qd?.qRemaining ?? (ac?.capacity > 0 ? ac.remaining : undefined);
+        if (Number.isFinite(remaining) && remaining > 0) {
+          tone = 'success';
+          statusLabel = '余' + remaining;
+        } else if (qd?.qQueue > 0) {
+          statusLabel = '队' + qd.qQueue + '人';
+        } else if (remaining === 0) {
+          tone = 'error';
+          statusLabel = '已满';
+        }
       }
-    } else if (state.previewMode === 'selected' && c.zy) {
-      const sf = typeCodeToFlag(c.typeCode);
-      const p = calcProb(c, sf, c.zy);
-      if (p.prob >= 0) { statusColor = p.color; probLabel = p.percentLabel || p.label; }
-    } else if ((state.previewMode === 'stage' || state.previewMode === 'draft') && c.flag && c.zy) {
-      const ac = NX.courseForStage(c) || NX.getCourse(c.code, c.seq);
-      if (ac) { const p = calcProb(ac, c.flag, c.zy); if (p.prob >= 0) { statusColor = p.color; probLabel = p.percentLabel || p.label; } }
+    } else if (selectedView || c.zy) {
+      const p = selectedView ? NX.selectedProbMeta(c)
+        : c.flag && ac ? calcProb(ac, c.flag, c.zy) : null;
+      if (p?.prob >= 0) {
+        tone = p.prob >= 0.8 ? 'success' : p.prob >= 0.5 ? 'warning' : 'error';
+        statusLabel = p.percentLabel || p.label;
+      }
     }
     const mk = (day, begin, end, tag, isClock) => ({
       key: (c.code || 'm') + '_' + (c.seq || '0') + '_' + tag + '_' + day,
       day, begin, end,
       courseName: c.name || '',
       label: lbl,
-      color: statusColor,
-      probLabel,
+      tone,
+      statusLabel,
       cand: isCand,
       manual: !!c.manual,
       isClock: !!isClock,
@@ -696,7 +685,7 @@ NX.renderPreviewTT = function (courses, label) {
     }
   }
 
-  // OneTHU 正式日程级 7 列周课表（周一至周日 · 整点网格线 · 一课一色纯白字块）
+  // OneTHU 7 列周课表（周一至周日 · 整点网格线）
   const PX = NX.PV_PX_PER_MIN;
   let A0 = NX.PV_AXIS_BEGIN, A1 = NX.PV_AXIS_END;
   for (const b of raw) { A0 = Math.min(A0, b.begin); A1 = Math.max(A1, b.end); }
@@ -726,24 +715,26 @@ NX.renderPreviewTT = function (courses, label) {
     const top = Math.round((b.begin - A0) * PX) + 1;
     const hgt = Math.max(24, Math.round((b.end - b.begin) * PX) - 3);
     const compact = hgt < 42;
-    const blockColor = NX.pvColorOf(b.courseName || b.label);
     const originHtml = b.origin ? '<span class="nx-tta-origin" style="background:' + (NX.ORIGIN_COLORS[b.origin] || '#444') + '">' + b.origin + '</span>' : '';
     const subParts = (b.isClock || b.manual)
       ? [hm(b.begin) + '–' + hm(b.end), b.tag && b.tag !== 'clock' ? b.tag : ''].filter(Boolean)
-      : [b.teacher, b.probLabel].filter(Boolean);
+      : [b.teacher].filter(Boolean);
     const subText = subParts.join(' · ');
     const cls = 'nx-tta-b'
       + (compact ? ' is-compact' : '')
       + (b.cand ? ' is-cand' : '')
       + (b.manual ? ' nx-tt-manual is-manual' : ' nx-tt-jump')
       + (ln.lanes > 1 ? ' is-conflict' : '');
-    const styleBg = (!b.manual && !b.cand) ? ('background:' + blockColor + ';') : '';
-    const titleAttr = b.label + '（' + hm(b.begin) + '–' + hm(b.end) + '）' + (b.probLabel ? ' · ' + b.probLabel : '');
-    return '<div class="' + cls + '" style="top:' + top + 'px;height:' + hgt + 'px;left:calc(' + leftPct.toFixed(4) + '% + 2px);width:calc(' + widthPct.toFixed(4) + '% - 4px);' + styleBg + '"' +
+    const titleAttr = b.label + '（' + hm(b.begin) + '–' + hm(b.end) + '） · ' + b.statusLabel;
+    const volunteer = b.manual ? '' : NX.volunteerControlsHtml(NX.getCourse(b.code, b.seq), '教务', true);
+    return '<div class="' + cls + '" style="top:' + top + 'px;height:' + hgt + 'px;left:calc(' + leftPct.toFixed(4) + '% + 2px);width:calc(' + widthPct.toFixed(4) + '% - 4px);"' +
+      (b.tone ? ' data-tone="' + b.tone + '"' : '') +
       (b.manual ? ' data-manual-id="' + esc(b.id) + '"' : ' data-code="' + esc(b.code) + '" data-seq="' + esc(b.seq) + '" data-teacher="' + esc(b.teacher || '') + '" data-time="' + esc(b.time || '') + '"') +
       ' title="' + esc(titleAttr) + '">' +
       '<div class="nx-pv-block-title">' + originHtml + (b.cand ? '[候补] ' : '') + esc(b.courseName || b.label) + '</div>' +
+      (!b.manual ? '<div class="nx-pv-block-status">' + esc(b.statusLabel) + '</div>' : '') +
       (!compact && subText ? '<div class="nx-pv-block-sub">' + esc(subText) + '</div>' : '') +
+      volunteer +
       '<span class="nx-tta-x" title="移除">✕</span></div>';
   }).join('');
 
@@ -759,8 +750,9 @@ NX.renderPreviewTT = function (courses, label) {
       '<span class="nx-pv-strip-lbl">时间未定（' + undet.length + ' 门）</span>' +
       '<button type="button" id="nx-undet-retry" class="nx-stage-btn" style="padding:2px 8px;font-size:10.5px">重试解析</button>' +
       (bfLine ? '<span style="font-size:11px;color:var(--nx-ink-soft)">' + esc(bfLine) + '</span>' : '') +
-      undet.map(u => '<span class="nx-tt-undet" data-code="' + esc(u.code) + '" data-seq="' + esc(u.seq) + '" title="点击移除">' +
-        esc(u.lbl) + ' · ' + u.credits + '学分' + (u.zy ? ' · 第' + u.zy + '志愿' : '') + ' <i>✕</i></span>').join('') +
+      undet.map(u => '<span class="nx-pv-undet-row"><span class="nx-tt-undet" data-code="' + esc(u.code) + '" data-seq="' + esc(u.seq) + '" title="点击移除">' +
+        esc(u.lbl) + ' · ' + u.credits + '学分' + (u.zy ? ' · 第' + u.zy + '志愿' : '') + ' <i>✕</i></span>' +
+        (u.manual ? '' : NX.volunteerControlsHtml(NX.getCourse(u.code, u.seq))) + '</span>').join('') +
       '</div>';
   }
   if (manualEvents.length) {
@@ -822,11 +814,14 @@ NX.jumpToCourse = function (code, seq, teacher, time) {
     chip.classList.toggle('on', chip.dataset.f === 'all');
   });
   [
-    'nx-filter-credits', 'nx-filter-day', 'nx-filter-period',
+    'nx-filter-credits', 'nx-filter-period',
     'nx-filter-conflict', 'nx-filter-reviews', 'nx-sort-by',
     'nx-filter-tongshi', 'nx-filter-feature', 'nx-filter-grade-filter',
     'nx-filter-bksrem', 'nx-filter-yjsrem'
   ].forEach(id => { const node = $(id); if (node) node.value = ''; });
+  $('nx-filter-weekdays')?.querySelectorAll('input:checked').forEach(input => { input.checked = false; });
+  if ($('nx-filter-day-clear')) $('nx-filter-day-clear').disabled = true;
+  NX.updateFilterBadge?.();
   const note = $('nx-filter-xknote');
   if (note) note.value = '';
 
@@ -923,7 +918,8 @@ NX.renderStageCart = function () {
         '</div>' +
         '<div class="nx-stage-sec-controls">' +
           '<select class="nx-stage-flag-sel nx-zy-select" data-idx="' + i + '">' + flOpts + '</select>' +
-          '<select class="nx-stage-zy-sel nx-zy-select" data-idx="' + i + '">' + zyOpts + '</select>' +
+          '<select class="nx-stage-zy-sel nx-zy-select" data-idx="' + i + '" title="暂存方案志愿" aria-label="暂存方案志愿">' + zyOpts + '</select>' +
+          NX.volunteerControlsHtml(NX.getCourse(c.code, c.seq)) +
         '</div>' +
       '</div>';
     }).join('');
@@ -1011,9 +1007,9 @@ NX.backfillStageProbs = async function () {
   };
   for (const c of items) {
     if (seen.has(c.code)) continue;
-    seen.add(c.code);
-    if (hasVolData(c)) continue;                  // 池里已有且志愿统计到位
+    if (hasVolData(c)) continue;
     if ((tried.get(c.code) || 0) >= 2) continue;  // 两次封顶（失败多为会话问题，不刷屏）
+    seen.add(c.code);
     need.push(c.code);
   }
   if (!need.length) return;
@@ -1027,9 +1023,8 @@ NX.backfillStageProbs = async function () {
   }
   NX.renderStageCart();
   NX.renderDrafts();
-  if (state.previewMode === 'stage' || state.previewMode === 'draft') {
-    try { NX.invalidatePreview(); NX.renderPreviewTT(NX.getPreviewCourses(), (state.$('nextthuxk-preview-info') || {}).textContent || ''); } catch (e) {}
-  }
+  NX.invalidatePreview();
+  NX.renderPreviewTT(NX.getPreviewCourses(), state.$('nextthuxk-preview-info')?.textContent || '当前已选');
   // 仍有缺口（多个课号分轮补）→ 续跑
   if (items.some(c => !c.manual && !NX.courseForStage(c) && (tried.get(c.code) || 0) < 2)) NX.scheduleProbBackfill();
 };
@@ -1081,8 +1076,9 @@ NX.renderDrafts = function () {
           NX.stageStatusBadgeHtml(NX.stageStatusOf(c)) +
           prob +
           '<select class="nx-draft-flag nx-zy-select" data-di="' + di + '" data-ci="' + ci + '">' + flOpts + '</select>' +
-          '<select class="nx-draft-zy nx-zy-select" data-di="' + di + '" data-ci="' + ci + '">' + zyOpts + '</select>' +
-          '<button class="nx-draft-crm nx-stage-rm" data-di="' + di + '" data-ci="' + ci + '" title="从草稿移除">✕</button></div>';
+          '<select class="nx-draft-zy nx-zy-select" data-di="' + di + '" data-ci="' + ci + '" title="草稿方案志愿" aria-label="草稿方案志愿">' + zyOpts + '</select>' +
+          '<button class="nx-draft-crm nx-stage-rm" data-di="' + di + '" data-ci="' + ci + '" title="从草稿移除">✕</button>' +
+          NX.volunteerControlsHtml(NX.getCourse(c.code, c.seq)) + '</div>';
       });
       courseList += '</div>';
     }
@@ -1174,13 +1170,22 @@ NX.renderDrafts = function () {
 
 // ─── Course Detail Modal ──────────────────────────────────────
 
-NX.showCourseModal = async function (code, teacherId) {
+NX.refreshCourseModalVolunteer = function () {
+  const el = NX.state.$('nextthuxk-modal-volunteer');
+  if (el?.dataset.code) el.innerHTML = NX.volunteerControlsHtml(NX.getCourse(el.dataset.code, el.dataset.seq));
+};
+
+NX.showCourseModal = async function (code, teacherId, seq) {
   const { esc, state, fetchCourseDetail } = NX;
   const $ = state.$;
   const mask = $('nextthuxk-modal');
   const title = $('nextthuxk-modal-title');
   const body = $('nextthuxk-modal-body');
+  const volunteer = $('nextthuxk-modal-volunteer');
   const c = state.allCourses.find(x => x.code === code);
+  volunteer.dataset.code = code;
+  volunteer.dataset.seq = seq || '0';
+  NX.refreshCourseModalVolunteer();
   title.textContent = c ? c.name + '（' + code + '）' : code;
   body.innerHTML = '<div class="nx-modal-loading"><span class="nx-spin"></span> 正在加载课程简介…</div>';
   mask.classList.add('show');
@@ -1318,6 +1323,13 @@ NX.renderPlanView = function (searchQuery) {
 
   const stagedByCode = new Map();
   (state.stageCart || []).forEach(s => stagedByCode.set(s.code, (stagedByCode.get(s.code) || 0) + 1));
+  const selectedByCode = new Map();
+  for (const c of state.allCourses) {
+    if (!c.selected) continue;
+    const sections = selectedByCode.get(c.code) || [];
+    sections.push(c);
+    selectedByCode.set(c.code, sections);
+  }
 
   for (const [groupName, courses] of Object.entries(groups)) {
     const gTotal = courses.reduce((s, c) => s + c.credits, 0);
@@ -1329,6 +1341,9 @@ NX.renderPlanView = function (searchQuery) {
       const stCnt = stagedByCode.get(p.code) || 0;
       const ac = (state.allCourses || []).find(x => x.code === p.code);
       const tb = ac && ac._tbRef && ac._tbRef.count ? '<span class="nx-plan-rate">★ ' + Number(ac._tbRef.avg).toFixed(1) + '(' + ac._tbRef.count + ')</span>' : '';
+      const selectedSections = selectedByCode.get(p.code) || [];
+      const volunteer = selectedSections.map(c => NX.volunteerControlsHtml(c,
+        selectedSections.length > 1 ? '教务 ' + c.seq + '班' + (c.teacher ? ' ' + c.teacher : '') : '教务')).join('');
       html += '<div class="nx-plan-item nx-jumpable" data-code="' + esc(p.code) + '" title="点击按课号查询班次">' +
         '<span class="nx-plan-mark' + (p.covered ? ' is-ok' : ' is-todo') + '">' + (p.covered ? '✓' : '○') + '</span>' +
         '<div class="nx-plan-item-info">' +
@@ -1340,6 +1355,7 @@ NX.renderPlanView = function (searchQuery) {
             (p.covered ? '<span class="nx-tag nx-tag-ok">' + esc(p.coveredBy || '已覆盖') + '</span>' : '') +
             (stCnt ? '<span class="nx-tag nx-tag-ele">已暂存 ' + stCnt + ' 班</span>' : '') +
           '</div>' +
+          (volunteer ? '<div class="nx-plan-item-meta nx-plan-volunteers">' + volunteer + '</div>' : '') +
         '</div>' +
         '<div class="nx-plan-item-ops">' + tb + '<button type="button" class="nx-stage-btn nx-plan-go-btn">查班次</button></div>' +
       '</div>';
@@ -1388,6 +1404,26 @@ NX.renderPlan = function (plan) {
 
 // ─── Filters ──────────────────────────────────────────────────
 
+NX.weekdayFilter = function () {
+  const $ = NX.state.$;
+  const days = Array.from($('nx-filter-weekdays')?.querySelectorAll?.('input:checked') || [], input => Number(input.value));
+  const exclude = $('nx-filter-day-mode')?.value === 'exclude';
+  // 教务查询字段只传单个星期，多天或排除条件在返回的课程时间上判定。
+  const serverDay = !exclude && days.length === 1 ? String(days[0]) : '';
+  return { days, exclude, serverDay };
+};
+
+NX.matchesScheduleFilter = function (course, { days, exclude }, period) {
+  const slots = NX.parseTimeSlots(course.time).map(({ day, slot }) => ({
+    day: '一二三四五六日'.indexOf(day.slice(-1)) + 1,
+    period: (Number(slot.split('-')[0]) + 1) / 2,
+  }));
+  if (!slots.length && days.length) slots.push(...NX.clockRangesOf(course.xkTextNote || course.note, course.time));
+  if (!slots.length) return false;
+  if (exclude && days.some(day => slots.some(slot => slot.day === day))) return false;
+  return slots.some(slot => (!period || slot.period === period) && (exclude || !days.length || days.includes(slot.day)));
+};
+
 // ─── 列表过滤 v2（xk-1.5.1 随时查询，OneTHU dev 同款架构）──────────
 // 启动绝不整库预爬（原版 320 页目录 + 220 页志愿 ≈ 500+ 请求已删）：
 // 搜索一律服务器 kkxxSearch 随时查（GBK+风暴护栏）；已选/我的队列走本地
@@ -1400,7 +1436,7 @@ NX.serverSigOf = function () {
     ($('nextthuxk-search')?.value || '').trim(), state.SEM, state._browsePage || 1,
     $('nx-filter-tongshi')?.value || '', $('nx-filter-feature')?.value || '',
     $('nx-filter-grade-filter')?.value || '', $('nx-filter-bksrem')?.value || '',
-    $('nx-filter-yjsrem')?.value || '', $('nx-filter-day')?.value || '',
+    $('nx-filter-yjsrem')?.value || '', NX.weekdayFilter().serverDay,
     $('nx-filter-period')?.value || '',
   ]);
 };
@@ -1465,6 +1501,9 @@ NX.filterCourses = function () {
     state._searchError = '';
     state._searchTotalPages = 0;
     state._searchTotalRows = 0;
+    state._searchRows = null;
+    state._searchRowsFull = false;
+    state._uiPage = 1;
   }
   state._serverSig = serverSig;
   // 必修/限选/体育也是本地池过滤（用户二十二报：v1.5.0 语义——chip 过滤
@@ -1489,12 +1528,9 @@ NX.filterCourses = function () {
     }
     // required/elective/sports：list 已是全池，走下面统一 chip 过滤
   } else {
-    // —— 服务器随时查询路径：条件变了 → 调度查询 + 查询中提示（旧条件结果作废）
-    if (sigChanged) {
-      state._searchRows = null;
-      state._searchRowsFull = false;   // 换查询：旧全量标记作废
-      state._uiPage = 1;   // 新查询回第 1 页（OneTHU searchRunId 同款）
-      NX.scheduleServerSearch();
+    // 从本地栏目切回来时，查询条件可能相同，但目录还没加载。
+    if (!state._searchRows && !state._searchError) {
+      if (!state._searchRun && !NX._ssTimer) NX.scheduleServerSearch();
       const listEl = $('nextthuxk-list');
       if (listEl) {
         listEl.innerHTML = '<div class="nx-empty"><span class="nx-spin"></span>&ensp;正在查询教务（服务器精确匹配 · 随时查询模式）…</div>';
@@ -1528,20 +1564,9 @@ NX.filterCourses = function () {
     if (cf === '5+') list = list.filter(c => c.credits >= 5);
     else list = list.filter(c => c.credits === parseInt(cf));
   }
-  const df = $('nx-filter-day')?.value;
-  const pf = $('nx-filter-period')?.value;
-  if (df || pf) {
-    // 正则预编译（原实现在 filter 回调内每门课 new RegExp，6000 次对象创建）
-    const bothRe = df && pf ? new RegExp(df + '-' + pf + '\\(') : null;
-    const dayRe = df ? new RegExp(df + '-\\d') : null;
-    const periodRe = pf ? new RegExp('\\d+-' + pf + '\\(') : null;
-    list = list.filter(c => {
-      if (!c.time) return false;
-      if (bothRe) return bothRe.test(c.time);
-      if (dayRe) return dayRe.test(c.time);
-      return periodRe.test(c.time);
-    });
-  }
+  const weekdays = NX.weekdayFilter();
+  const period = Number($('nx-filter-period')?.value || 0);
+  if (weekdays.days.length || period) list = list.filter(c => NX.matchesScheduleFilter(c, weekdays, period));
   const cf2 = $('nx-filter-conflict')?.value;
   if (cf2) {
     list = list.filter(c => {
@@ -1608,7 +1633,7 @@ NX.filterCourses = function () {
     show = list.slice((page - 1) * NX.PAGE_SIZE, page * NX.PAGE_SIZE);
   }
   renderCourses(show);
-  NX.renderListFooter({ localChip, searchMode, list, show });
+  NX.renderListFooter({ localChip, searchMode, list, show, weekdayFiltered: weekdays.days.length > 0 });
 };
 
 NX.PAGE_SIZE = 20;   // OneTHU 同款每页条数
@@ -1619,10 +1644,11 @@ NX.renderListFooter = function (o) {
   const { state } = NX;
   const $ = state.$;
   const listEl = $('nextthuxk-list');
-  if (!listEl || o.localChip || !o.list.length) return;
+  if (!listEl || o.localChip || (!o.list.length && !(o.weekdayFiltered && state._searchRows?.length))) return;
   // 搜索模式翻到未加载的尾部页（OneTHU 同款提示；服务端总页数 > 本地已加载）
   if (o.searchMode && !o.show.length) {
-    listEl.innerHTML = '<div class="nx-empty">此页未加载——点下方「加载当前关键词全部」后可查看</div>';
+    listEl.innerHTML = o.weekdayFiltered ? '<div class="nx-empty">已加载的课程中暂无匹配结果</div>'
+      : '<div class="nx-empty">此页未加载——点下方「加载当前关键词全部」后可查看</div>';
   }
   const mkBtn = (label, dis, onclick) => {
     const b = document.createElement('button');
@@ -1666,7 +1692,7 @@ NX.renderListFooter = function (o) {
     const fNow = state.shadow.querySelector('.nx-chip.on')?.dataset.f || 'all';
     const clientFiltered = fNow === 'available' || $('nx-filter-conflict')?.value
       || $('nx-filter-credits')?.value || ($('nx-filter-xknote')?.value || '').trim()
-      || state.activeGroup;
+      || state.activeGroup || o.weekdayFiltered;
     if (clientFiltered) {
       totalPages = Math.max(1, Math.ceil(o.list.length / NX.PAGE_SIZE));
       curPage = Math.min(Math.max(1, state._uiPage || 1), totalPages);
@@ -1688,7 +1714,8 @@ NX.renderListFooter = function (o) {
     nextDis = !state._browseHasMore && !(totalPages > curPage);
     cur.textContent = '第 ' + curPage + ' 页' +
       (totalPages > 0 ? ' / 共 ' + totalPages + ' 页' : '') +
-      (state._searchTotalRows > 0 ? '（共 ' + state._searchTotalRows + ' 条记录）' : ' · 随时查询');
+      (o.weekdayFiltered ? '（本页 ' + o.list.length + ' 条符合）'
+        : state._searchTotalRows > 0 ? '（共 ' + state._searchTotalRows + ' 条记录）' : ' · 随时查询');
   }
   const doJump = () => {
     const n = parseInt(goInput.value, 10);
@@ -1864,7 +1891,7 @@ NX.buildSearchOpts = function () {
     // 课号注入搜索栏（OneTHU 定稿：课号保持，无自动清词）
     kch: codeLike ? rawQ.split(/[-–]/)[0].trim() : '',
     kcm: codeLike ? '' : rawQ,
-    weekday: $('nx-filter-day')?.value || '',
+    weekday: NX.weekdayFilter().serverDay,
     section: $('nx-filter-period')?.value || '',
     grade: $('nx-filter-grade-filter')?.value || '',
     rxklxm: $('nx-filter-tongshi')?.value || '',

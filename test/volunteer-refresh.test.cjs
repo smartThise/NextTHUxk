@@ -6,56 +6,86 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 
-function loadRender() {
-  const NX = { state: { allCourses: [] }, TAG: '[test]' };
-  const context = vm.createContext({ NX, console, window: {}, setTimeout, clearTimeout, Date, Math });
-  vm.runInContext(fs.readFileSync(path.join(root, 'src/render.js'), 'utf8'), context, { filename: 'src/render.js' });
-  return NX;
+function load() {
+  const context = vm.createContext({
+    console, window: {}, chrome: { runtime: { getManifest: () => ({ version: 'test' }) } }, setTimeout, clearTimeout,
+  });
+  for (const file of ['config', 'data', 'probability', 'state', 'render']) {
+    const filename = 'src/' + file + '.js';
+    vm.runInContext(fs.readFileSync(path.join(root, filename), 'utf8'), context, { filename });
+  }
+  context.NX.state.allCourses = [{ code: '10431295', seq: '01', name: '示例课', selected: true, zy: 3, typeCode: '006' }];
+  return context.NX;
 }
 
-async function clickVolunteer(changeVolunteer) {
-  const NX = loadRender();
-  let click;
-  const el = {
-    dataset: {},
-    addEventListener(type, handler) { if (type === 'click') click = handler; },
-  };
-  let refreshes = 0;
-  Object.assign(NX, {
-    showCourseModal() {},
-    submitCourse: async () => ({ ok: true }),
-    dropCourse: async () => ({ ok: true }),
-    addToStage() {},
-    changeVolunteer,
-    refreshSelected: async () => { refreshes++; },
-    showXkResult() {},
-    baseFlag: () => 'bx',
-  });
-  NX.bindCardDelegation(el);
-  const btn = {
-    classList: { contains: name => name === 'nx-vol-btn' },
-    dataset: { code: '10431295', seq: '0', dir: 'up', zy: '3' },
+function button() {
+  return {
+    dataset: { code: '10431295', seq: '1', currentZy: '3', targetZy: '2' },
     disabled: false,
   };
-  click({ target: { closest: selector => selector === 'button' ? btn : null } });
-  await new Promise(resolve => setTimeout(resolve, 20));
-  return { refreshes, btn };
 }
 
-test('a successful volunteer change refreshes selected data once', async () => {
-  const out = await clickVolunteer(async () => ({ ok: true, msg: '志愿已调整' }));
-  assert.equal(out.refreshes, 1);
-  assert.equal(out.btn.disabled, false);
+for (const outcome of ['success', 'rejection', 'network failure']) {
+  test(`an official adjustment refreshes every view after ${outcome}`, async () => {
+    const NX = load();
+    const btn = button();
+    const calls = [];
+    NX.changeVolunteer = async (...args) => {
+      calls.push(args);
+      if (outcome === 'network failure') throw new Error('network down');
+      return { ok: outcome === 'success' };
+    };
+    NX.refreshSelected = async ({ preservePreview }) => calls.push(['refresh', preservePreview]);
+    NX.showXkResult = ({ ok }) => calls.push(['notice', ok]);
+    await NX.handleVolunteerAdjustment(btn);
+    assert.deepEqual(calls, [['10431295', '01', 2], ['notice', outcome === 'success'], ['refresh', true]]);
+    assert.equal(btn.disabled, false);
+  });
+}
+
+test('a second view cannot submit a concurrent or stale adjustment', async () => {
+  const NX = load();
+  let finish;
+  let writes = 0;
+  NX.changeVolunteer = () => {
+    writes++;
+    return new Promise(resolve => { finish = resolve; });
+  };
+  NX.refreshSelected = async () => { NX.state.allCourses[0].zy = 2; };
+  NX.showXkResult = () => {};
+  const first = NX.handleVolunteerAdjustment(button());
+  await NX.handleVolunteerAdjustment(button());
+  assert.equal(writes, 1);
+  finish({ ok: true });
+  await first;
+  await NX.handleVolunteerAdjustment(button());
+  assert.equal(writes, 1);
 });
 
-test('a rejected volunteer change still refreshes selected data once', async () => {
-  const out = await clickVolunteer(async () => ({ ok: false, msg: '志愿调整失败' }));
-  assert.equal(out.refreshes, 1);
-  assert.equal(out.btn.disabled, false);
+test('a search card uses the enrolled section and official preference even when the search result has neither flag nor preference', () => {
+  const NX = load();
+  NX.findPreviewConflicts = () => [];
+  const row = { code: '10431295', seq: '1', name: '示例课', credits: 3 };
+  const ctx = { stageSet: new Set(), candMap: new Map() };
+  const card = () => NX.courseCardHtml(row, ctx);
+  assert.match(card(), /已选·3志愿/);
+  assert.match(card(), /class="nx-vol-btn" data-code="10431295" data-seq="01" data-current-zy="3" data-target-zy="2"/);
+  NX.state.allCourses[0].zy = 2;
+  assert.match(card(), /已选·2志愿/);
+  assert.match(card(), /data-current-zy="2" data-target-zy="1"/);
+  row.seq = '2';
+  assert.doesNotMatch(card(), /data-target-zy=/);
 });
 
-test('a thrown volunteer change still refreshes selected data once', async () => {
-  const out = await clickVolunteer(async () => { throw new Error('network down'); });
-  assert.equal(out.refreshes, 1);
-  assert.equal(out.btn.disabled, false);
+test('priority selections are read-only and filled slots remain disabled', () => {
+  const NX = load();
+  const c = NX.state.allCourses[0];
+  c.zy = 2;
+  NX.state.allCourses.push({ ...c, code: 'other', zy: 1 });
+  assert.match(NX.volunteerControlsHtml(c), /data-target-zy="1"[^>]* disabled>/);
+  assert.doesNotMatch(NX.volunteerControlsHtml(c), /data-target-zy="3"[^>]* disabled>/);
+  c.priorityVolunteer = true;
+  assert.match(NX.volunteerControlsHtml(c), /优先志愿/);
+  assert.doesNotMatch(NX.volunteerControlsHtml(c), /data-target-zy=/);
+  assert.equal(NX.canAdjustZy(c.code, c.seq, 3), false);
 });
