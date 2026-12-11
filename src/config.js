@@ -13,7 +13,7 @@ NX.DATA_VER = 6;
 NX.TONGSHI_GROUPS = { TS1: '人文课组', TS2: '社科课组', TS3: '艺术课组', TS4: '科学课组' };
 // 版本单源：直接读 manifest（双版本源实录——v2.0.1 只改了 manifest 没改这里，
 // 运行时自报 2.0.0，cmpVer('2.0.1','2.0.0')>0 → 已装 2.0.1 仍永远提示更新）
-NX.CUR_VER = (NX.browser.runtime && NX.browser.runtime.getManifest) ? NX.browser.runtime.getManifest().version : '2.4.2';
+NX.CUR_VER = (NX.browser.runtime && NX.browser.runtime.getManifest) ? NX.browser.runtime.getManifest().version : '2.4.3';
 NX.BUILD = 'v' + NX.CUR_VER;   // 面板和启动日志使用同一版本号
 NX.DANGEROUS_VERS = ['1.0.1','1.0.2','1.0.3','1.1.2','1.2.0'];
 NX.ZY_LIMITS = {
