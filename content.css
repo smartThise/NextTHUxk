@@ -1029,6 +1029,25 @@
 .nx-pm-val.is-mid { color: var(--nx-amber); }
 .nx-pm-val.is-low { color: var(--nx-red); }
 .nx-pm-val.is-muted { color: var(--nx-faint); font-weight: 450; }
+.nx-pm-val[aria-current="true"] {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 1px 5px;
+  margin-inline-start: -5px;
+  border-radius: 5px;
+  background: var(--nx-blue-soft);
+  box-shadow: 0 0 0 1px var(--nx-blue);
+}
+.nx-pm-marker {
+  color: var(--nx-blue);
+  font-size: 9px;
+  font-weight: 650;
+}
 .nx-pm-pri {
   font-size: 10.5px;
   color: var(--nx-ink-soft);

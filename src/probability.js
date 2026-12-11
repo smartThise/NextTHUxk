@@ -186,11 +186,12 @@ NX.currentProbLine = function (course, flag, zy) {
   return '<div class="nx-prob-line nx-current-prob" data-code="' + esc(course.code) + '" data-seq="' + esc(course.seq || '0') + '" data-flag="' + esc(flag) + '" data-zy="' + esc(zy) + '"><span class="nx-prob-label">当前选法</span><span class="nx-prob-pill' + pillClass + '" ' + pillStyle + '>' + esc(p.flagLabel) + ' · ' + p.zy + '志愿 · ' + (p.percentLabel || p.label) + detail + '</span></div>';
 };
 
-NX.fullProbGrid = function (courseOrAc, bf) {
+NX.fullProbGrid = function (courseOrAc, flag, zy) {
   // 显示侧全开（用户十六报拍板）：志愿统计本就是全校公开数据（教务志愿
   // 查询页人人可看）——必修/限选/任选 三行永远全显，非池内课也能看别
   // 人的竞争；体育课走体育志愿单行。采用 OneTHU 整齐对齐的 3×3 概率矩阵。
   const aFlags = NX.isSportsCourse(courseOrAc) ? ['ty'] : ['bx', 'xx', 'rx'];
+  const mark = '<small class="nx-pm-marker">当前</small>';
   const cellsHtml = [
     '<span class="nx-pm-h">属性</span>',
     '<span class="nx-pm-h">1志愿</span>',
@@ -202,10 +203,11 @@ NX.fullProbGrid = function (courseOrAc, bf) {
     if (f === 'rx') {
       const rxV = NX.parseVolArr(courseOrAc.volOptional);
       const pri = rxV && rxV.priority;
-      if (pri > 0) {
+      const current = flag === 'rx' && zy === 0;
+      if (pri > 0 || current) {
         const p = NX.calcProb(courseOrAc, 'rx', 0);
         const priCls = p.prob < 0 ? ' is-muted' : p.prob >= 0.8 ? ' is-hi' : p.prob >= 0.5 ? ' is-mid' : ' is-low';
-        priNote = '<div class="nx-pm-pri">任选优先志愿：<strong class="nx-pm-val' + priCls + '">' + p.label + '</strong>' + (p.ratioLabel && p.ratioLabel !== '无数据' ? ' <span>(' + p.ratioLabel + ')</span>' : '') + '</div>';
+        priNote = '<div class="nx-pm-pri">任选优先志愿：<strong class="nx-pm-val' + priCls + '"' + (current ? ' aria-current="true"' : '') + '>' + p.label + (current ? mark : '') + '</strong>' + (p.ratioLabel && p.ratioLabel !== '无数据' ? ' <span>(' + p.ratioLabel + ')</span>' : '') + '</div>';
       }
     }
     cellsHtml.push('<span class="nx-pm-flag">' + NX.flagName(f) + '</span>');
@@ -213,7 +215,9 @@ NX.fullProbGrid = function (courseOrAc, bf) {
       const p = NX.calcProb(courseOrAc, f, z);
       const toneCls = p.prob < 0 ? ' is-muted' : p.prob >= 0.8 ? ' is-hi' : p.prob >= 0.5 ? ' is-mid' : ' is-low';
       const title = p.prob >= 0 && p.ratioLabel ? (p.label + ' · ' + p.ratioLabel) : p.label;
-      cellsHtml.push('<span class="nx-pm-val' + toneCls + '" title="' + NX.esc(title) + '">' + (p.prob >= 0 ? p.label : '—') + '</span>');
+      const current = f === flag && z === zy;
+      const hint = current ? '当前 · ' + NX.flagName(f) + ' · 第' + z + '志愿 · ' + title : title;
+      cellsHtml.push('<span class="nx-pm-val' + toneCls + '" title="' + NX.esc(hint) + '"' + (current ? ' aria-current="true"' : '') + '>' + (p.prob >= 0 ? p.label : '—') + (current ? mark : '') + '</span>');
     }
   }
   return '<div class="nx-prob-matrix">' + cellsHtml.join('') + '</div>' + priNote;

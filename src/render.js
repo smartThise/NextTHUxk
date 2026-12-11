@@ -80,6 +80,7 @@ NX.courseCardHtml = function (c, ctx) {
   const selected = official?.selected ? official : null;
   const _org = NX.originOf(c.code);
   const defFlag = baseFlag(c);
+  const selectedProb = selected && NX.selectedProbMeta(c);
   const occ = NX.occupancyOf(c);
   const volApplied = occ.applied;
   const volCap = occ.cap;
@@ -156,7 +157,10 @@ NX.courseCardHtml = function (c, ctx) {
       statsHtml += '<div class="nx-occ-row"><div class="nx-occ-track"><div class="nx-occ-fill" style="width:' + Math.round(vc.pct) + '%;background:' + occColor + '"></div></div>' +
         '<span class="nx-occ-txt" style="color:' + occColor + '">' + volApplied + '/' + volCap + (compLabel ? ' · ' + compLabel : '') + '</span></div>';
     }
-    statsHtml += volHtml + fullProbGrid(c, defFlag);
+    const choice = selected || cand;
+    const flag = selectedProb ? selectedProb.flag : cand ? typeCodeToFlag(cand.typeCode) : undefined;
+    const zy = choice?.priorityVolunteer ? 0 : Number(choice?.zy) || undefined;
+    statsHtml += volHtml + fullProbGrid(c, flag, zy);
   }
 
   // ③ 中部左栏：简介按钮 + 选课社区评分 + 选课说明
@@ -171,7 +175,7 @@ NX.courseCardHtml = function (c, ctx) {
   let leftControls = '';
   let rightControls = '';
   if (selected) {
-    const p = NX.selectedProbMeta(c);
+    const p = selectedProb;
     const probInline = isQueuePhase && (qd || cand)
       ? '<span class="nx-inline-prob" style="color:' + (cand ? 'var(--nx-amber)' : qd.qRemaining > 0 ? 'var(--nx-green)' : 'var(--nx-red)') + '">' + (cand ? '排队第' + cand.myPos : qd.qRemaining > 0 ? '余' + qd.qRemaining : '已满') + '</span>'
       : '<span class="nx-inline-prob nx-card-inline-prob" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" style="color:' + probCssColor(p) + '">' + (p.percentLabel || p.label) + '</span>';
