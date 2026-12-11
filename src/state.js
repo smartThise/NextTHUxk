@@ -816,8 +816,38 @@ NX.importToStage = function (jsonStr) {
   } catch (e) { showXkResult({ ok: false, msg: '导入失败: ' + e.message }); }
 };
 
+// ─── 草稿差量比对 ─────────────────────────────────────────────
+// 已选课：同 code_seq 但志愿不同 → toAdjustSel（走 changeVolunteer，不退选重选）；
+// 候补课：本轮只按 code_seq 判断，不比较志愿（避免退队重排重置排队位次）。
+// 当前志愿未知（0，一级课表兜底）不参与比较，防止误改真实志愿。
+NX.diffDraftCourses = function (current, cand, draftCourses) {
+  const keyOf = c => c.code + '_' + NX.normSeq(c.seq || '0');
+  const curZy = c => parseInt(c.zy, 10) || 0;
+  const draftZy = c => parseInt(c.zy, 10) || 3;   // 与 submitCourse 默认志愿一致
+  const draftByKey = new Map((draftCourses || []).map(c => [keyOf(c), c]));
+  const curByKey = new Map((current || []).map(c => [keyOf(c), c]));
+  const candKeys = new Set((cand || []).map(keyOf));
+  const toDropSel = (current || []).filter(c => !draftByKey.has(keyOf(c)));
+  const dropSelKeys = new Set(toDropSel.map(keyOf));
+  const toDropQueue = (cand || []).filter(c => !draftByKey.has(keyOf(c)) && !dropSelKeys.has(keyOf(c)));
+  const toAdjustSel = [];
+  const toSubmit = [];
+  (draftCourses || []).forEach(d => {
+    const k = keyOf(d);
+    const sel = curByKey.get(k);
+    if (sel) {
+      const from = curZy(sel), to = draftZy(d);
+      if (from > 0 && from !== to) toAdjustSel.push({ course: d, current: sel, from, to });
+      return;
+    }
+    if (candKeys.has(k)) return;   // 候补志愿差异本轮不处理
+    toSubmit.push(d);
+  });
+  return { toDropSel, toDropQueue, toAdjustSel, toSubmit };
+};
+
 NX.promoteDraft = async function (draft) {
-  const { state, showXkResult, fetchSelectedCourses, fetchCandidateCourses, dropCourse, submitCourse, refreshSelected, renderPreviewTT } = NX;
+  const { state, showXkResult, fetchSelectedCourses, fetchCandidateCourses, dropCourse, submitCourse, changeVolunteer, refreshSelected, renderPreviewTT } = NX;
   const $ = state.$;
   const toast = $('nextthuxk-toast');
   const prog = (msg) => { if (toast) { toast.className = 'nx-toast'; toast.style.cssText = 'display:block;opacity:1;background:rgba(29,31,36,.82);backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%);color:#fff'; toast.textContent = msg; } };
@@ -826,34 +856,38 @@ NX.promoteDraft = async function (draft) {
     const current = await fetchSelectedCourses();
     const cand = await fetchCandidateCourses();
     state.candidateCourses = cand;   // dropCourse 靠此列表路由退队(dlDelete)/退选(deleteYxk)路径
-    // 差量比对（课号+课序号，前导零归一）：相同保留不动，多余已选退选、多余候补退队，只选入缺失草稿课
+    // 差量比对（课号+课序号，前导零归一）：相同保留不动，多余已选退选、多余候补退队，
+    // 已选课志愿不同走 changeVolunteer，缺失草稿课才选入。候补志愿差异本轮不处理。
+    const { toDropSel, toDropQueue, toAdjustSel, toSubmit } = NX.diffDraftCourses(current, cand, draft.courses);
     const keyOf = c => c.code + '_' + NX.normSeq(c.seq || '0');
     const draftKeys = new Set(draft.courses.map(keyOf));
-    const toDropSel = current.filter(c => !draftKeys.has(keyOf(c)));
-    const dropSelKeys = new Set(toDropSel.map(keyOf));
-    const toDropQueue = cand.filter(c => !draftKeys.has(keyOf(c)) && !dropSelKeys.has(keyOf(c)));
     const merged = current.concat(cand);
-    const existKeys = new Set(merged.map(keyOf));
-    const toSubmit = draft.courses.filter(c => !existKeys.has(keyOf(c)));
-    if (!toDropSel.length && !toDropQueue.length && !toSubmit.length) {
+    if (!toDropSel.length && !toDropQueue.length && !toAdjustSel.length && !toSubmit.length) {
       await refreshSelected();
       showXkResult({ ok: true, msg: '草稿「' + draft.name + '」与当前课表一致，无需提交' });
       return;
     }
     const nameOf = c => (c.name || c.code) + ' (' + c.code + '_' + (c.seq || '0') + ')';
     const section = (title, arr) => ['· ' + title + ' ' + arr.length + ' 门：'].concat(arr.map((c, i) => '  ' + (i + 1) + '. ' + nameOf(c)));
-    const keptCount = new Set(merged.filter(c => draftKeys.has(keyOf(c))).map(keyOf)).size;
+    const adjustKeys = new Set(toAdjustSel.map(it => keyOf(it.current)));
+    const keptCount = new Set(merged.filter(c => draftKeys.has(keyOf(c)) && !adjustKeys.has(keyOf(c))).map(keyOf)).size;
     const lines = ['草稿「' + draft.name + '」与当前选课状态比对：', '· 保留（已选/候补已有）' + keptCount + ' 门'];
     if (toDropSel.length) lines.push(...section('将退选', toDropSel));
     if (toDropQueue.length) lines.push(...section('将退出候补', toDropQueue));
+    if (toAdjustSel.length) {
+      lines.push('· 将调整志愿 ' + toAdjustSel.length + ' 门：');
+      toAdjustSel.forEach((it, i) => lines.push('  ' + (i + 1) + '. ' + nameOf(it.course) + ' 第' + it.from + '志愿 → 第' + it.to + '志愿'));
+    }
     if (toSubmit.length) lines.push(...section('将选入', toSubmit));
     lines.push('确认提交？');
     if (!confirm(lines.join('\n'))) return;
     const acts = [];
     if (toDropSel.length) acts.push('退选 ' + toDropSel.length + ' 门');
     if (toDropQueue.length) acts.push('退出候补 ' + toDropQueue.length + ' 门');
+    if (toAdjustSel.length) acts.push('调整志愿 ' + toAdjustSel.length + ' 门');
     if (toSubmit.length) acts.push('选入 ' + toSubmit.length + ' 门');
     if (!confirm('二次确认：即将' + acts.join('、') + '。\n执行过程中请勿关闭或刷新页面。确认开始执行？')) return;
+    const adjustFails = [];
     for (let i = 0; i < toDropSel.length; i++) {
       prog('退选 ' + (i + 1) + '/' + toDropSel.length + ': ' + (toDropSel[i].name || toDropSel[i].code));
       await dropCourse(toDropSel[i].code, toDropSel[i].seq);
@@ -863,6 +897,18 @@ NX.promoteDraft = async function (draft) {
       prog('退队 ' + (i + 1) + '/' + toDropQueue.length + ': ' + (toDropQueue[i].name || toDropQueue[i].code));
       await dropCourse(toDropQueue[i].code, toDropQueue[i].seq);
       await new Promise(r => setTimeout(r, 1000));
+    }
+    // 调整志愿放在选入之前；先降后升（目标 3→1），先释放高优先级名额，
+    // 避免交换志愿时被「第1志愿最多1门」等上限拦截。
+    const adjustOrder = toAdjustSel.slice().sort((a, b) => b.to - a.to);
+    for (let i = 0; i < adjustOrder.length; i++) {
+      const it = adjustOrder[i];
+      const label = it.course.name || it.course.code;
+      prog('调整志愿 ' + (i + 1) + '/' + adjustOrder.length + ': ' + label + ' → 第' + it.to + '志愿');
+      let res;
+      try { res = await changeVolunteer(it.current.code, it.current.seq || it.course.seq, it.to); }
+      catch (e) { res = { ok: false, msg: e.message }; }
+      if (!res || !res.ok) adjustFails.push(label + '：' + ((res && res.msg) || '调整失败'));
     }
     for (let i = 0; i < toSubmit.length; i++) {
       const c = toSubmit[i];
@@ -880,13 +926,18 @@ NX.promoteDraft = async function (draft) {
       await new Promise(r => setTimeout(r, 2000));
     }
     await refreshSelected();
+    const sel = state.allCourses.filter(c => c.selected);
+    renderPreviewTT(sel, '当前已选');
+    if (adjustFails.length) {
+      showXkResult({ ok: false, msg: '志愿调整失败 ' + adjustFails.length + ' 门：' + adjustFails.join('；') });
+      return;
+    }
     const done = [];
     if (toDropSel.length) done.push('退选' + toDropSel.length);
     if (toDropQueue.length) done.push('退队' + toDropQueue.length);
+    if (toAdjustSel.length) done.push('调整志愿' + toAdjustSel.length);
     if (toSubmit.length) done.push('选入' + toSubmit.length);
     showXkResult({ ok: true, msg: '课表「' + draft.name + '」已提交（' + done.join('·') + '）！' });
-    const sel = state.allCourses.filter(c => c.selected);
-    renderPreviewTT(sel, '当前已选');
   } catch (e) { showXkResult({ ok: false, msg: '提交出错（已执行部分不回滚）: ' + e.message }); }
 };
 
