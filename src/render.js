@@ -547,7 +547,235 @@ NX.bindCardDelegation = function (el) {
 
 // ─── Timetable Preview ────────────────────────────────────────
 
+NX.renderVolunteerList = function () {
+  const { state, esc } = NX;
+  if (state.rightTab !== 'volunteer') return;
+  const courses = state.allCourses.filter(c => c.selected);
+  const list = state.$('nx-volunteer-list');
+  if (!list) return;
+  const cntEl = state.$('nx-volunteer-count');
+  if (cntEl) cntEl.textContent = courses.length ? '共 ' + courses.length + ' 门' : '0 门';
+
+  const TIER_LABEL = { 1: '一志愿', 2: '二志愿', 3: '三志愿' };
+
+  const hint = state.$('nx-volunteer-hint');
+  if (hint) {
+    if (state._adjustingVolunteer) {
+      const t = state._adjustingTarget;
+      hint.className = 'nx-volunteer-hint is-busy';
+      hint.innerHTML = '<span class="nx-vol-spin"></span><span>' + (t
+        ? '正在提交教务：「' + esc(t.name) + '」→ ' + esc(NX.flagName(t.flag)) + (TIER_LABEL[t.targetZy] || ('第' + t.targetZy + '志愿')) + '…'
+        : '正在核对教务志愿…') + '</span>';
+    } else if (state._lastAdjusted) {
+      const a = state._lastAdjusted;
+      hint.className = 'nx-volunteer-hint is-ok';
+      hint.textContent = '✓ 教务已确认：「' + a.name + '」已调至 ' + NX.flagName(a.flag) + (TIER_LABEL[a.toZy] || ('第' + a.toZy + '志愿'));
+    } else {
+      hint.className = 'nx-volunteer-hint';
+      hint.textContent = '';
+    }
+  }
+
+  if (!courses.length) {
+    list.innerHTML = '<div class="nx-vol-empty-all">暂无已选课程。</div>';
+    return;
+  }
+
+  if (!list.dataset.volBound) {
+    list.dataset.volBound = '1';
+    const setHighlight = (el, on) => {
+      const btn = el?.closest?.('.nx-vol-seg.is-full[data-hover-cat]');
+      if (!btn) return;
+      const tierEl = state.$('nx-vol-tier-' + btn.dataset.hoverCat + '-' + btn.dataset.hoverTier);
+      if (tierEl) tierEl.classList.toggle('is-occupant-highlight', on);
+    };
+    list.addEventListener('click', ev => {
+      const chip = ev.target.closest('.nx-vol-chip[data-vol-cat]');
+      if (chip) {
+        const target = state.$('nx-vol-cat-' + chip.dataset.volCat);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
+      const courseBtn = ev.target.closest('.nx-vol-course[data-jump-code]');
+      if (courseBtn) {
+        NX.jumpToCourse(
+          courseBtn.dataset.jumpCode,
+          courseBtn.dataset.jumpSeq,
+          courseBtn.dataset.jumpTeacher,
+          courseBtn.dataset.jumpTime
+        );
+      }
+    });
+    list.addEventListener('mouseover', ev => setHighlight(ev.target, true));
+    list.addEventListener('mouseout', ev => setHighlight(ev.target, false));
+    list.addEventListener('focusin', ev => setHighlight(ev.target, true));
+    list.addEventListener('focusout', ev => setHighlight(ev.target, false));
+  }
+
+  const order = ['bx', 'xx', 'rx', 'ty'];
+  const groups = new Map(order.map(type => [type, []]));
+  for (const course of courses) {
+    const zt = NX.zyTypeOf(course);
+    if (!groups.has(zt)) groups.set(zt, []);
+    groups.get(zt).push(course);
+  }
+
+  const levelOf = c => c.priorityVolunteer ? 0 : [1, 2, 3].includes(Number(c.zy)) ? Number(c.zy) : 4;
+  const visibleCats = order.filter(flag => {
+    const rows = groups.get(flag) || [];
+    return rows.length > 0 || flag !== 'ty';
+  });
+
+  const stripHtml = '<div class="nx-vol-strip" style="grid-template-columns:repeat(' + visibleCats.length + ',minmax(0,1fr))">' +
+    visibleCats.map(flag => {
+      const rows = groups.get(flag) || [];
+      const limits = NX.ZY_LIMITS[flag] || NX.ZY_LIMITS.bx;
+      const t1Max = limits[0][1];
+      const t2Max = limits[1][1];
+      const t1Used = rows.filter(c => levelOf(c) === 1).length;
+      const t2Used = rows.filter(c => levelOf(c) === 2).length;
+      const hasOpen = t1Used < t1Max || t2Used < t2Max;
+      if (!rows.length) {
+        return '<button type="button" class="nx-vol-chip is-empty" data-vol-cat="' + flag + '">' +
+          '<div class="nx-vol-chip-top"><span>' + esc(NX.flagName(flag)) + '</span><small>0 门</small></div>' +
+          '<div class="nx-vol-chip-dots"><span>暂无已选</span></div></button>';
+      }
+      const dots = (used, max) => Array.from({ length: max }, (_, i) =>
+        '<i class="nx-vol-dot ' + (i < used ? 'is-filled' : 'is-empty') + '"></i>'
+      ).join('');
+      return '<button type="button" class="nx-vol-chip" data-vol-cat="' + flag + '">' +
+        '<div class="nx-vol-chip-top"><span>' + esc(NX.flagName(flag)) + '</span>' +
+        '<small class="' + (hasOpen ? 'is-open' : 'is-full') + '">' + (hasOpen ? '有空位' : '一二已满') + '</small></div>' +
+        '<div class="nx-vol-chip-dots"><span>1:' + dots(t1Used, t1Max) + '</span><span>2:' + dots(t2Used, t2Max) + '</span></div></button>';
+    }).join('') + '</div>';
+
+  const busy = state._adjustingTarget;
+  const lastAdj = state._lastAdjusted;
+  const sections = [];
+
+  for (const flag of visibleCats) {
+    const rows = groups.get(flag) || [];
+    const type = NX.flagName(flag);
+    const limits = NX.ZY_LIMITS[flag] || NX.ZY_LIMITS.bx;
+
+    if (!rows.length) {
+      sections.push(
+        '<section class="nx-vol-cat" id="nx-vol-cat-' + flag + '">' +
+          '<div class="nx-vol-cat-head"><h3>' + esc(type) + '</h3><span class="nx-vol-cat-cnt">0 门</span></div>' +
+          '<div class="nx-vol-cat-empty">暂无该类已选课程</div>' +
+        '</section>'
+      );
+      continue;
+    }
+
+    const renderCourseRow = (c, level) => {
+      const seqNorm = NX.normSeq(c.seq || '0');
+      const isBusyRow = !!(busy && busy.code === c.code && busy.seq === seqNorm);
+      const isAdjRow = !!(lastAdj && lastAdj.code === c.code && lastAdj.seq === seqNorm);
+      const info = [c.teacher, c.code + '-' + (c.seq || '0')].filter(Boolean).map(esc).join(' · ');
+
+      let rightHtml = '';
+      if (level >= 1 && level <= 3) {
+        const segs = limits.map(([target, max]) => {
+          const isCurrent = target === level;
+          const isBusyTarget = isBusyRow && busy.targetZy === target;
+          if (isBusyTarget) {
+            return '<button type="button" class="nx-vol-seg is-busy" disabled aria-label="提交中"><span class="nx-vol-spin"></span></button>';
+          }
+          if (isCurrent) {
+            const label = c.name + '：当前为第' + target + '志愿';
+            return '<button type="button" class="nx-vol-seg is-current" aria-pressed="true" title="' + esc(label) + '" aria-label="' + esc(label) + '" disabled>' + target + '志愿</button>';
+          }
+          const allowed = NX.canAdjustZy(c.code, c.seq, target);
+          if (!allowed) {
+            const occNames = rows.filter(x => levelOf(x) === target).map(x => '「' + (x.name || x.code) + '」').join('、');
+            const title = type + (TIER_LABEL[target] || ('第' + target + '志愿')) + '已满' + (occNames ? '，当前占位：' + occNames : '');
+            return '<button type="button" class="nx-vol-seg is-full" aria-disabled="true" data-hover-cat="' + flag + '" data-hover-tier="' + target + '" title="' + esc(title) + '" aria-label="' + esc(title) + '">' + target + '·满</button>';
+          }
+          const showDot = Number.isFinite(max);
+          const label = c.name + '：调至' + type + '第' + target + '志愿';
+          return '<button type="button" class="nx-vol-btn nx-vol-seg is-open" data-code="' + esc(c.code) +
+            '" data-seq="' + esc(c.seq || '0') + '" data-current-zy="' + level + '" data-target-zy="' + target +
+            '" title="' + esc(label) + '" aria-label="' + esc(label) + '"' +
+            (state._adjustingVolunteer ? ' disabled' : '') + '>' +
+            (showDot ? '<i class="nx-vol-open-dot"></i>' : '') + target + '志愿</button>';
+        }).join('');
+        rightHtml = '<div class="nx-vol-seg-track" role="group" aria-label="' + esc(c.name || c.code) + ' 志愿档位">' + segs + '</div>';
+      } else {
+        rightHtml = '<span class="nx-vol-special-tag">' + (level === 0 ? '优先志愿' : '志愿待确认') + '</span>';
+      }
+
+      return '<li class="nx-vol-row' + (isBusyRow ? ' is-submitting' : '') + (isAdjRow ? ' is-adjusted' : '') + '">' +
+        '<button type="button" class="nx-vol-course" data-jump-code="' + esc(c.code) +
+          '" data-jump-seq="' + esc(c.seq || '0') +
+          '" data-jump-teacher="' + esc(c.teacher || '') +
+          '" data-jump-time="' + esc(c.time || '') +
+          '" title="点击定位到「' + esc(c.name || c.code) + '」">' +
+          '<div class="nx-vol-name-line"><strong>' + esc(c.name || c.code) + '</strong>' +
+            (isAdjRow ? '<span class="nx-vol-adj-tag">✓ 已调入</span>' : '') +
+          '</div>' +
+          '<small>' + info + '</small>' +
+        '</button>' + rightHtml +
+      '</li>';
+    };
+
+    const bands = [];
+    const priorityRows = rows.filter(c => levelOf(c) === 0);
+    if (priorityRows.length) {
+      bands.push(
+        '<div class="nx-vol-tier" data-tier="0">' +
+          '<div class="nx-vol-tier-head"><span>优先志愿</span><span class="nx-vol-q is-unlimited">' + priorityRows.length + ' 门</span></div>' +
+          '<ul>' + priorityRows.map(c => renderCourseRow(c, 0)).join('') + '</ul>' +
+        '</div>'
+      );
+    }
+
+    for (const [tier, max] of limits) {
+      const tierRows = rows.filter(c => levelOf(c) === tier);
+      const used = tierRows.length;
+      const finite = Number.isFinite(max);
+      const openCount = finite ? Math.max(0, max - used) : 0;
+      const qHtml = !finite
+        ? '<span class="nx-vol-q is-unlimited">' + used + ' 门 · 不限</span>'
+        : openCount === 0
+          ? '<span class="nx-vol-q is-full">' + used + '/' + max + ' 已满</span>'
+          : '<span class="nx-vol-q is-open">' + used + '/' + max + ' · 余 ' + openCount + '</span>';
+      const isNewSlot = !!(lastAdj && lastAdj.flag === flag && lastAdj.fromZy === tier && openCount > 0);
+      const emptySlotHtml = openCount > 0
+        ? '<div class="nx-vol-empty-slot' + (isNewSlot ? ' is-new' : '') + '"><span>+ 空位（可放入 ' + openCount + ' 门）</span><small>点击其他课的「' + tier + '志愿」即调入</small></div>'
+        : '';
+      bands.push(
+        '<div class="nx-vol-tier" id="nx-vol-tier-' + flag + '-' + tier + '" data-tier="' + tier + '">' +
+          '<div class="nx-vol-tier-head"><span>' + TIER_LABEL[tier] + '</span>' + qHtml + '</div>' +
+          (tierRows.length ? '<ul>' + tierRows.map(c => renderCourseRow(c, tier)).join('') + '</ul>' : '') +
+          emptySlotHtml +
+        '</div>'
+      );
+    }
+
+    const pendingRows = rows.filter(c => levelOf(c) === 4);
+    if (pendingRows.length) {
+      bands.push(
+        '<div class="nx-vol-tier" data-tier="4">' +
+          '<div class="nx-vol-tier-head"><span>志愿待确认</span><span class="nx-vol-q is-unlimited">' + pendingRows.length + ' 门</span></div>' +
+          '<ul>' + pendingRows.map(c => renderCourseRow(c, 4)).join('') + '</ul>' +
+        '</div>'
+      );
+    }
+
+    sections.push(
+      '<section class="nx-vol-cat" id="nx-vol-cat-' + flag + '">' +
+        '<div class="nx-vol-cat-head"><h3>' + esc(type) + '</h3><span class="nx-vol-cat-cnt">' + rows.length + ' 门</span></div>' +
+        bands.join('') +
+      '</section>'
+    );
+  }
+
+  list.innerHTML = stripHtml + sections.join('');
+};
+
 NX.renderPreviewTT = function (courses, label) {
+  NX.renderVolunteerList();
   const { esc, state, calcProb, parseTimeSlots, handlePreviewRemove } = NX;
   void NX.confirmDrop;
   const { queueDataMap, isQueuePhase, candidateCourses } = state;
