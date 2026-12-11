@@ -631,6 +631,30 @@
   margin-bottom: 8px;
 }
 .nx-filter-grid > select { width: 100%; }
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .nx-filter-details select,
+  .nx-filter-details select::picker(select) { appearance: base-select; }
+  .nx-filter-details select::picker(select) {
+    margin-block: 4px;
+    padding: 4px;
+    max-height: min(48vh, 320px);
+    overflow-y: auto;
+    color: var(--nx-ink);
+    background: var(--nx-surface-solid);
+    border: 1px solid var(--nx-line-2);
+    border-radius: var(--nx-radius-s);
+    box-shadow: var(--nx-shadow-panel);
+    font: inherit;
+  }
+  .nx-filter-details option {
+    padding: 5px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .nx-filter-details option:checked { background: var(--nx-well); }
+  .nx-filter-details option:hover,
+  .nx-filter-details option:focus-visible { background: var(--nx-blue-soft); color: var(--nx-blue); }
+}
 .nx-filter-hint {
   margin-top: 6px;
   font-size: 10.5px;

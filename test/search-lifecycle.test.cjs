@@ -320,3 +320,30 @@ test('an invalid browse page restores and renders the previous page instead of l
   assert.equal(NX.state._ssBusy, false);
   assert.equal(renders, 1);
 });
+
+test('review browsing skips pages until both count and score match', async () => {
+  const { NX, element, query, filterCourses } = load();
+  const row = (code, count, avg) => ({ code, seq: '1', _tbRef: { count, avg } });
+  const pages = [[row('few', 1, 5)], [row('low', 8, 3)], [row('match', 5, 4.5)]];
+  const requested = [];
+  NX.serverSearch = async ({ page }) => {
+    requested.push(page);
+    return { rows: pages[page - 1], totalPages: 4, pageKind: 'ok' };
+  };
+  NX.tbState = { ready: true };
+  NX.filterCourses = filterCourses;
+  NX.renderListFooter = () => {};
+  let shown;
+  NX.renderCourses = rows => { shown = Array.from(rows, c => c.code); };
+  element('nx-filter-review-count').value = '5';
+  element('nx-filter-review-rating').value = '4.5';
+  element('nextthuxk-dashboard').classList.contains = () => true;
+  query('');
+  let scan;
+  const loadMore = NX.loadMoreReviewPages;
+  NX.loadMoreReviewPages = () => (scan = loadMore());
+  await NX.runServerSearch();
+  await scan;
+  assert.deepEqual(requested, [1, 2, 3]);
+  assert.deepEqual(shown, ['match']);
+});

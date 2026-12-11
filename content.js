@@ -143,7 +143,12 @@ const HTML = `
               <select id="nx-filter-conflict" class="nx-zy-select"><option value="">不限制冲突</option><option value="noconflict">仅无冲突</option><option value="conflict">仅冲突</option></select>
               <select id="nx-filter-credits" class="nx-zy-select"><option value="">全部学分</option><option value="1">1学分</option><option value="2">2学分</option><option value="3">3学分</option><option value="4">4学分</option><option value="5+">5+学分</option></select>
               <select id="nx-filter-period" class="nx-zy-select"><option value="">不限大节</option><option value="1">第1大节</option><option value="2">第2大节</option><option value="3">第3大节</option><option value="4">第4大节</option><option value="5">第5大节</option><option value="6">第6大节</option></select>
-              <select id="nx-filter-reviews" class="nx-zy-select"><option value="">社区评价: 不限</option><option value="has">有点评</option><option value="cnt5">点评≥5条</option><option value="r45">★≥4.5 好评</option><option value="r40">★≥4.0</option><option value="low">★≤3.0 避雷线</option></select>
+              <select id="nx-filter-review-count" class="nx-zy-select" aria-label="社区点评条数">
+                <option value="">点评条数：不限</option><option value="1">有点评</option><option value="5">点评 ≥ 5 条</option>
+              </select>
+              <select id="nx-filter-review-rating" class="nx-zy-select" aria-label="社区评分">
+                <option value="">社区评分：不限</option><option value="4.5">★ ≥ 4.5 好评</option><option value="4">★ ≥ 4.0</option><option value="low">★ ≤ 3.0 避雷线</option>
+              </select>
               <select id="nx-sort-by" class="nx-zy-select"><option value="">排序: 默认目录序</option><option value="rate_desc">社区评分 高→低</option><option value="rate_asc">社区评分 低→高</option><option value="cnt_desc">点评数 多→少</option></select>
               <select id="nx-filter-tongshi" class="nx-zy-select"><option value="">通识课组: 不限</option>${Object.entries(NX.TONGSHI_GROUPS).map(([code, label]) => '<option value="' + code + '">' + label + '</option>').join('')}</select>
               <select id="nx-filter-feature" class="nx-zy-select"><option value="">课程特色: 不限</option><option value="专题研讨课">专题研讨课</option><option value="全外文授课">全外文授课</option><option value="外文授课比例≥50%">双语课(外文≥50%)</option><option value="外文教材">双语课(外文教材)</option><option value="实践课">实践课</option><option value="实验课">实验课</option><option value="挑战性学习">挑战性学习课程</option><option value="文化素质核心课">文化素质核心课</option><option value="文化素质课">文化素质课</option><option value="新生研讨课">新生研讨课</option><option value="混合式教学">混合式教学</option><option value="精品课">精品课</option><option value="认证外文课">认证外文课</option><option value="通识荣誉课">通识荣誉课</option><option value="通识选修课">通识选修课</option><option value="语言类">语言类课程</option><option value="通识英语">通识英语</option><option value="公共英语">公共英语</option></select>
@@ -364,7 +369,12 @@ function toggle(show) {
 //   };
   const btn = $('nextthuxk-launch');
   if (show) { db.classList.add('active'); btn.style.display = 'none'; host.style.pointerEvents = 'all'; }
-  else { db.classList.remove('active'); setTimeout(() => { btn.style.display = 'flex'; }, 500); host.style.pointerEvents = 'none'; }
+  else {
+    db.classList.remove('active');
+    if (NX.isReviewBrowse() && state._loadingAll) NX.cancelServerSearch(false);
+    setTimeout(() => { btn.style.display = 'flex'; }, 500);
+    host.style.pointerEvents = 'none';
+  }
 }
 
 // ─── 自动定位最新学期（OneTHU resolveZhjwxkSemester 同款四层探测）───
@@ -714,14 +724,8 @@ NX.finishLaunch = function (sd, selCount, volTs, volRefreshed) {
     else { phaseTag.style.display = 'none'; }
   }
   // ─── THU选课社区评价：SWR 加载索引 → 匹配挂载徽章（fail-soft）───
-  if (NX.tbEnsureIndex) {
-    NX.tbEnsureIndex().then(ok => {
-      if (!ok) return;
-      const r = NX.tbAttach(state.allCourses);
-      console.log(TAG, '[TB] 社区评价匹配', r.matched + '/' + r.total, JSON.stringify(NX.tbState.stats || {}));
-      if (r.matched > 0) filterCourses();
-    }).catch(() => {});
-  }
+  if (NX.tbState.ready) NX.tbAttach(state.allCourses);
+  else if (!NX.tbState.failed) void NX.tbEnsureIndex();
 };
 
 // ─── 顶栏缓存信息（含下次志愿同步时间提示）─────────────────────
@@ -801,7 +805,7 @@ $('nextthuxk-exit').onclick = () => toggle(false);
   const ft = $('nx-filter-toggle'), fb = $('nx-filter-body');
   const countActiveFilters = () => Number(NX.weekdayFilter().days.length > 0) + [
     'nx-filter-conflict', 'nx-filter-credits', 'nx-filter-period',
-    'nx-filter-reviews', 'nx-sort-by', 'nx-filter-tongshi', 'nx-filter-feature',
+    'nx-filter-review-count', 'nx-filter-review-rating', 'nx-sort-by', 'nx-filter-tongshi', 'nx-filter-feature',
     'nx-filter-grade-filter', 'nx-filter-bksrem', 'nx-filter-yjsrem', 'nx-filter-xknote',
   ].filter(id => ($(id)?.value || '').trim()).length;
   const syncToggleLabel = open => {
@@ -914,7 +918,8 @@ const onFilterChanged = () => {
   const hasWeekdays = NX.weekdayFilter().days.length > 0;
   const hasServerFilter = ['nx-filter-tongshi', 'nx-filter-feature', 'nx-filter-grade-filter', 'nx-filter-period', 'nx-filter-bksrem', 'nx-filter-yjsrem']
     .some(id => ($(id)?.value || '').trim());
-  if (activeChip === 'plan' && (hasServerFilter || hasWeekdays)) {
+  const hasReviewFilter = $('nx-filter-review-count').value || $('nx-filter-review-rating').value;
+  if (activeChip === 'plan' && (hasServerFilter || hasWeekdays || hasReviewFilter)) {
     state._userPickedChip = true;
     shadow.querySelectorAll('.nx-chip').forEach(c => c.classList.toggle('on', c.dataset.f === 'all'));
   }
@@ -933,7 +938,8 @@ $('nx-filter-day-clear').onclick = () => {
 };
 $('nx-filter-period').onchange = onFilterChanged;
 $('nx-filter-conflict').onchange = onFilterChanged;
-$('nx-filter-reviews').onchange = onFilterChanged;
+$('nx-filter-review-count').onchange = onFilterChanged;
+$('nx-filter-review-rating').onchange = onFilterChanged;
 $('nx-sort-by').onchange = onFilterChanged;
 $('nx-filter-tongshi').onchange = onFilterChanged;
 $('nx-filter-feature').onchange = onFilterChanged;
