@@ -56,7 +56,7 @@ NX.parseVolArr = function (s) {
   const nums = cleaned ? cleaned.match(/\d+/g) : null;
   if (!nums || !nums.length) {
     // 纯优先志愿「(N)」：无分级数据，仅优先人数
-    return pri > 0 ? Object.assign([0, 0, 0], { priority: pri }) : null;
+    return pri > 0 ? Object.assign([0, 0, 0], { priority: pri, firstReportedLevel: 4 }) : null;
   }
   // 志愿串 = 当前阶段开放志愿级的密集列表（从高到低）：
   //   3 个 = 一/二/三志愿（旧全阶段「(1)2，4，5」）
@@ -68,28 +68,47 @@ NX.parseVolArr = function (s) {
   const base = 3 - Math.min(3, vals.length);
   for (let i = 0; i < Math.min(3, vals.length); i++) arr[base + i] = vals[i];
   arr.priority = pri;
+  arr.firstReportedLevel = base + 1;
   return arr;
 };
 
-NX.calcProb = function (course, flag, zy) {
+NX.calcProb = function (course, flag, zy, currentZy) {
   const cap = parseInt(course.volCapacity || course.capacity || 0, 10) || 0;
   const rxV = NX.parseVolArr(course.volOptional);
-  if (!cap || (zy === 0 && (flag !== 'rx' || !rxV?.priority))) return { prob: -1, label: '无数据', color: '#8c8c86' };
+  const unavailable = { prob: -1, label: '无数据', color: '#8c8c86' };
+  if (!cap || (zy === 0 && (flag !== 'rx' || !rxV?.priority))) return unavailable;
+
+  // Published counts include the present choice. A move transfers one applicant
+  // from the current rank to the target rank in the same track.
+  const votesForTarget = vols => {
+    if (currentZy === undefined) return vols;
+    if (zy > 0 && zy < vols.firstReportedLevel) return null;
+    if (currentZy !== zy && (currentZy === 0 ? flag === 'rx' : [1, 2, 3].includes(currentZy))) {
+      if (currentZy === 0) vols.priority = Math.max(0, vols.priority - 1);
+      else vols[currentZy - 1] = Math.max(0, vols[currentZy - 1] - 1);
+      if (zy === 0) vols.priority++;
+      else vols[zy - 1]++;
+    }
+    return vols;
+  };
 
   const zyIdx = zy - 1;
 
   // 体育：独立级联，只看体育志愿
   if (flag === 'ty') {
-    const vols = NX.parseVolArr(course.volSports);
-    if (!vols) return { prob: -1, label: '无数据', color: '#8c8c86' };
+    const sports = NX.parseVolArr(course.volSports);
+    const vols = sports && votesForTarget(sports);
+    if (!vols) return unavailable;
     let rem = cap;
     for (let i = 0; i < zyIdx; i++) rem -= vols[i];
     return NX.probResult(rem, vols[zyIdx]);
   }
 
   // 必修/限选/任选：全局级联
-  const bxV = NX.parseVolArr(course.volRequired);
-  const xxV = NX.parseVolArr(course.volElective);
+  const required = NX.parseVolArr(course.volRequired);
+  const elective = NX.parseVolArr(course.volElective);
+  const bxV = flag === 'bx' && required ? votesForTarget(required) : required;
+  const xxV = flag === 'xx' && elective ? votesForTarget(elective) : elective;
 
   let rem = cap;
 
@@ -112,19 +131,17 @@ NX.calcProb = function (course, flag, zy) {
   }
 
   // 任选级联（优先志愿为最高优先级，相当于第0志愿）
-  if (rxV) {
-    const pri = rxV.priority || 0;
-    if (flag === 'rx') {
-      if (zy === 0) return NX.probResult(rem, pri);
-      rem -= pri;
-      for (let i = 0; i < zyIdx; i++) rem -= rxV[i];
-      return NX.probResult(rem, rxV[zyIdx]);
-    }
+  if (flag === 'rx' && rxV) {
+    const vols = votesForTarget(rxV);
+    if (!vols) return unavailable;
+    const pri = vols.priority || 0;
+    if (zy === 0) return NX.probResult(rem, pri);
     rem -= pri;
-    for (let i = 0; i < 3; i++) rem -= rxV[i];
+    for (let i = 0; i < zyIdx; i++) rem -= vols[i];
+    return NX.probResult(rem, vols[zyIdx]);
   }
 
-  return { prob: -1, label: '无数据', color: '#8c8c86' };
+  return unavailable;
 };
 
 NX.probResult = function (rem, applicants) {

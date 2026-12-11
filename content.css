@@ -1328,6 +1328,7 @@
 
 /* Category Section — Distinct Framed Group Card */
 .nx-vol-cat {
+  container: volunteer-group / inline-size;
   background: var(--nx-paper);
   border: 1px solid var(--nx-line-2);
   border-radius: 13px;
@@ -1502,16 +1503,6 @@
   background: var(--nx-green-soft);
   color: var(--nx-green);
 }
-.nx-vol-special-tag {
-  flex-shrink: 0;
-  font-size: 11px;
-  font-weight: 550;
-  padding: 3px 8px;
-  border-radius: 7px;
-  background: var(--nx-well);
-  color: var(--nx-ink-soft);
-}
-
 /* Fixed 3-Slot Monochrome Segmented Control */
 .nx-vol-seg-track {
   display: grid;
@@ -1526,8 +1517,8 @@
 .nx-vol-seg-track .nx-vol-seg {
   appearance: none;
   width: 100%;
-  height: 25px;
-  padding: 0 3px;
+  min-height: 40px;
+  padding: 3px;
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
@@ -1536,13 +1527,29 @@
   font-size: 11px;
   font-weight: 500;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
+.nx-vol-seg-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.1;
+}
+.nx-vol-seg-label small { font-size: 9px; }
+.nx-vol-chance {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.nx-vol-chance.is-unknown { opacity: 0.7; }
+.nx-vol-seg-track .nx-vol-seg.is-readonly { cursor: default; }
 .nx-vol-seg-track .nx-vol-seg.is-current {
   background: var(--nx-accent);
   color: var(--nx-on-accent);
@@ -1567,9 +1574,9 @@
 }
 .nx-vol-seg-track .nx-vol-seg.is-full {
   color: var(--nx-faint);
-  opacity: 0.62;
   cursor: not-allowed;
 }
+.nx-vol-seg.is-full .nx-vol-chance:not(.is-unknown) { color: var(--nx-ink-soft); }
 .nx-vol-seg-track .nx-vol-seg.is-full:hover,
 .nx-vol-seg-track .nx-vol-seg.is-full:focus-visible {
   opacity: 1;
@@ -1587,6 +1594,11 @@
 .nx-vol-seg-track .nx-vol-seg:disabled:not(.is-current):not(.is-busy) {
   opacity: 0.38;
   cursor: not-allowed;
+}
+@container volunteer-group (max-width: 300px) {
+  .nx-vol-row { flex-wrap: wrap; gap: 6px; }
+  .nx-vol-course { flex-basis: 100%; }
+  .nx-vol-seg-track { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* Empty Slot Placeholder */

@@ -207,7 +207,7 @@ const HTML = `
             <div class="nx-panel-card">
               <div class="nx-vol-head">
                 <div class="nx-sec-title" style="margin:0">已选志愿 <span class="nx-stage-sub" id="nx-volunteer-count"></span></div>
-                <span class="nx-vol-head-tip">绿点=可调 · 悬停「满」定位占位课</span>
+                <span class="nx-vol-head-tip">百分比为预选估算 · 悬停「满」查看占位课</span>
               </div>
               <p class="nx-volunteer-hint" id="nx-volunteer-hint" role="status" aria-live="polite"></p>
               <div id="nx-volunteer-list"></div>
@@ -577,6 +577,7 @@ NX.launch = async function launch() {
               if (!isCurrent()) return;
               state.volMap = Object.assign({}, state.volMap, m);   // 全局持久：搜索/跳转新行可取
               NX.applyVolunteer(pool, state.volMap);
+              NX.renderVolunteerList();
               NX.filterCourses();
               try { NX.renderStageCart(); } catch (e) {}   // 暂存条概率同步点亮
             },

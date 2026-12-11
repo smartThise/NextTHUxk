@@ -162,6 +162,42 @@ test('priority selections are read-only and filled slots remain disabled', () =>
   assert.equal(NX.canAdjustZy(c.code, c.seq, 3), false);
 });
 
+test('the volunteer board displays each rank with one applicant moved within the official track', () => {
+  const NX = load();
+  const state = NX.state;
+  const list = { dataset: {}, addEventListener() {} };
+  state.rightTab = 'volunteer';
+  state.$ = id => id === 'nx-volunteer-list' ? list : null;
+  const course = state.allCourses[0];
+  Object.assign(course, { zy: 1, volCapacity: 26, volRequired: '26,4,6', volElective: '0,0,0' });
+  state.allCourses.push(
+    { ...course, code: 'other-1', zy: 2 },
+    { ...course, code: 'other-2', zy: 2 },
+    { ...course, code: 'sports', name: '体育示例', zy: 3, typeCode: 'ty', volSports: '40' },
+    { ...course, code: 'priority', name: '优先示例', priorityVolunteer: true, volRequired: '0,0,0', volOptional: '(30)3,4,5' },
+  );
+  const row = name => (list.innerHTML.match(/<li class="nx-vol-row[^>]*>[\s\S]*?<\/li>/g) || [])
+    .find(html => html.includes('<strong>' + name + '</strong>'));
+  const chances = html => [...html.matchAll(/class="nx-vol-chance[^"]*">([^<]+)/g)].map(match => match[1]);
+
+  NX.renderVolunteerList();
+  assert.deepEqual(chances(row('示例课')), ['100%', '20%', '0%']);
+  assert.match(row('示例课'), /is-full[^>]* aria-disabled="true"[^>]*预计选上 20%/);
+  assert.deepEqual(chances(row('体育示例')), ['—', '—', '65%']);
+  assert.match(row('优先示例'), /当前优先志愿 · 87%/);
+  assert.equal(chances(row('优先示例')).length, 3);
+  assert.doesNotMatch(row('优先示例'), /data-target-zy/);
+
+  course.zy = 2;
+  course.volRequired = '25,5,6';
+  NX.renderVolunteerList();
+  assert.match(row('示例课'), /is-current[^>]*当前为第2志愿 · 预计选上 20%/);
+  assert.deepEqual(chances(row('示例课')), ['100%', '20%', '0%']);
+  state.isQueuePhase = true;
+  NX.renderVolunteerList();
+  assert.deepEqual(chances(row('示例课')), ['—', '—', '—']);
+});
+
 test('the probability matrix marks the current section preference and leaves unsubmitted choices unmarked', () => {
   const NX = load();
   NX.findPreviewConflicts = () => [];
