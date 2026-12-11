@@ -1400,9 +1400,8 @@
 .nx-tta-b[data-tone="error"] { background: var(--nx-red); }
 #nextthuxk-inner[data-theme="dark"] .nx-tta-b:is([data-tone="success"], [data-tone="error"]) { color: var(--nx-paper); }
 .nx-tta-b.is-manual {
-  background: var(--nx-well);
-  color: var(--nx-ink-soft);
-  border: 1px dashed var(--nx-line-2);
+  background: var(--nx-purple);
+  color: var(--nx-surface-solid);
   box-shadow: none;
   cursor: default;
 }
@@ -1517,6 +1516,10 @@
   font-family: var(--nx-font);
 }
 .nx-tt-undet i { font-style: normal; color: var(--nx-faint); }
+.nx-manual-chip {
+  background: var(--nx-purple-soft);
+  color: var(--nx-purple);
+}
 .nx-tt-undet:hover, .nx-manual-chip:hover { color: var(--nx-red); border-color: rgba(180, 35, 50, 0.3); }
 
 /* ── Right ②: OneTHU Grouped Stage Cart ── */
