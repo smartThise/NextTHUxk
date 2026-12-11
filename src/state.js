@@ -504,6 +504,13 @@ NX.findPreviewConflicts = function (course) {
 
 // ─── Toast ────────────────────────────────────────────────────
 
+let toastTimeout;
+NX.hideXkResult = function () {
+  clearTimeout(toastTimeout);
+  const toast = NX.state.$('nextthuxk-toast');
+  if (toast) toast.style.display = 'none';
+};
+
 NX.showXkResult = function (res) {
   const $ = NX.state.$;
   let toast = $('nextthuxk-toast');
@@ -512,7 +519,11 @@ NX.showXkResult = function (res) {
   toast.textContent = (res.ok ? '✓ ' : '✗ ') + (res.msg || (res.ok ? '操作成功' : '操作失败'));
   toast.style.display = 'block';
   toast.style.opacity = '1';
-  setTimeout(() => { toast.style.opacity = '0'; setTimeout(() => toast.style.display = 'none', 300); }, 2500);
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => {
+    toast.style.opacity = '0';
+    toastTimeout = setTimeout(NX.hideXkResult, 300);
+  }, 2500);
 };
 
 // ─── Volunteer Confirmation Modal ─────────────────────────────
@@ -614,9 +625,11 @@ NX.resolveCourseZy = async function (courses, selMap, zyCache) {
 NX.refreshSelected = async function ({ preservePreview = false, authoritativeOnly = false } = {}) {
   const { state, store, fetchSelectedCourses, fetchCandidateCourses, resolveCourseZy, filterCourses, renderPreviewTT } = NX;
   const { allCourses } = state;
+  const isCurrent = NX.semesterGuard();
   // 选退课/退队后整体课表必变，弃缓存重拉正源（#46）
   if (!authoritativeOnly && NX.invalidateWholeTT) NX.invalidateWholeTT();
   const selected = await fetchSelectedCourses({ authoritativeOnly });
+  if (!isCurrent()) return;
   // 调志愿不会移除课程。若只读到空页（会话或网络错误），沿用上次已选数据。
   if (!authoritativeOnly || selected.length) {
     const selMap = {};
@@ -625,16 +638,26 @@ NX.refreshSelected = async function ({ preservePreview = false, authoritativeOnl
     }
     selected.forEach(s => { selMap[s.code + '_' + NX.normSeq(s.seq)] = s; });
     // 类型源失效重拉（学期内教务可能调整类型标记；1 请求）
-    if (NX.fetchLevelTable) state.levelMap = await NX.fetchLevelTable().catch(() => state.levelMap || {});
+    if (NX.fetchLevelTable) {
+      const levelMap = await NX.fetchLevelTable().catch(() => state.levelMap || {});
+      if (!isCurrent()) return;
+      state.levelMap = levelMap;
+    }
     NX.applyLevelMap(allCourses);
     const zyCache = (await store.get('zyCache')) || {};
+    if (!isCurrent()) return;
     const cacheUpdated = await resolveCourseZy(allCourses, selMap, zyCache);
+    if (!isCurrent()) return;
     if (cacheUpdated) await store.set('zyCache', zyCache);
   }
   // 重新获取候补队列（排队选课后状态会变化）
+  if (!isCurrent()) return;
   try {
-    state.candidateCourses = await fetchCandidateCourses();
+    const candidates = await fetchCandidateCourses();
+    if (!isCurrent()) return;
+    state.candidateCourses = candidates;
   } catch (e) { /* 保持现有候补数据不变 */ }
+  if (!isCurrent()) return;
   // 同步 isCandidate 标记
   const candKeys = new Set(state.candidateCourses.map(c => c.code + '_' + c.seq));
   allCourses.forEach(c => {
@@ -642,9 +665,11 @@ NX.refreshSelected = async function ({ preservePreview = false, authoritativeOnl
   });
   // 暂存区中已是已选/候补的课刷新为课表正源时间（有改动才重渲）
   try { await NX.syncStageWithWholeTT(); } catch (e) { console.warn(NX.TAG, 'stage sync:', e); }
+  if (!isCurrent()) return;
   // 课余量/排队同步（池内按需，提交选课后余量必变）；非队列阶段走志愿统计
   try {
     const qResult = await NX.fetchQueueData(allCourses);
+    if (!isCurrent()) return;
     state.queueDataMap = qResult.map;
     state.isQueuePhase = qResult.phase;   // 同 content.js：纯 xkqkSearch 探针
     if (state.isQueuePhase) {
@@ -654,10 +679,12 @@ NX.refreshSelected = async function ({ preservePreview = false, authoritativeOnl
       });
     } else {
       const vol = await NX.fetchVolunteer(allCourses, { force: true });   // 提交后志愿统计必变，重拉
+      if (!isCurrent()) return;
       state.volMap = Object.assign({}, state.volMap, vol);
       NX.applyVolunteer(allCourses.concat(state._searchRows || []), state.volMap);
     }
   } catch (e) { /* 保持现有余量数据 */ }
+  if (!isCurrent()) return;
   filterCourses();
   try { NX.renderStageCart(); } catch (e) {}   // 暂存余量徽章随刷新点亮（提交选课后余量必变）
   try { NX.renderDrafts(); } catch (e) {}      // 草稿行已选/排队徽章同步（选课/退队后状态必变）
@@ -1056,7 +1083,7 @@ NX.canAdjustZy = function (code, seq, targetZy) {
   const { state, zyTypeOf, ZY_LIMITS } = NX;
   const { allCourses } = state;
   const course = NX.getCourse(code, seq);
-  if (!course?.selected || course.priorityVolunteer || ![1, 2, 3].includes(Number(course.zy)) ||
+  if (state.semesterLoading || !course?.selected || course.priorityVolunteer || ![1, 2, 3].includes(Number(course.zy)) ||
       ![1, 2, 3].includes(targetZy) || Number(course.zy) === targetZy) return false;
   const zt = zyTypeOf(course);
   let count = 0;
@@ -1072,10 +1099,11 @@ NX.canAdjustZy = function (code, seq, targetZy) {
 
 NX.handleVolunteerAdjustment = async function (button) {
   const { state, getCourse, canAdjustZy, showXkResult, changeVolunteer, refreshSelected } = NX;
-  if (button.disabled || state._adjustingVolunteer) return;
-  const { code, seq, currentZy, targetZy } = button.dataset;
+  const { code, seq, currentZy, targetZy, semesterRevision } = button.dataset;
+  if (button.disabled || state._adjustingVolunteer || state.semesterLoading ||
+      semesterRevision !== String(state.semesterRevision)) return;
   const course = getCourse(code, seq);
-  const semester = state.SEM;
+  const isCurrent = NX.semesterGuard();
   const target = Number(targetZy);
   const fromZy = Number(currentZy);
   if (Number(course?.zy) !== fromZy || !canAdjustZy(code, seq, target)) {
@@ -1085,28 +1113,28 @@ NX.handleVolunteerAdjustment = async function (button) {
   const normSeq = NX.normSeq(course.seq || seq || '0');
   const flag = NX.zyTypeOf(course);
   state._adjustingVolunteer = true;
-  state._adjustingTarget = { code: course.code, seq: normSeq, targetZy: target, name: course.name || course.code, flag };
+  const adjustment = state._adjustingTarget = { code: course.code, seq: normSeq, targetZy: target, name: course.name || course.code, flag, isCurrent };
   state._lastAdjusted = null;
   if (state._lastAdjustedTimer) { clearTimeout(state._lastAdjustedTimer); state._lastAdjustedTimer = null; }
   button.disabled = true;
-  if (NX.renderVolunteerList) NX.renderVolunteerList();
   let res = null;
   try {
+    NX.renderVolunteerList?.();
     res = await changeVolunteer(course.code, course.seq || '0', target);
-    showXkResult(res);
+    if (isCurrent()) showXkResult(res);
   } catch (err) {
-    showXkResult({ ok: false, msg: err.message });
+    if (isCurrent()) showXkResult({ ok: false, msg: err.message });
   } finally {
     // 提交异常时也回读教务，避免另一个视图继续使用旧志愿。
     try {
-      if (state.SEM === semester) await refreshSelected({ preservePreview: true, authoritativeOnly: true });
+      if (isCurrent()) await refreshSelected({ preservePreview: true, authoritativeOnly: true });
     }
     catch (err) { console.warn(NX.TAG, 'refresh after volunteer change:', err); }
     finally {
       state._adjustingVolunteer = false;
       state._adjustingTarget = null;
-      if (res?.ok) {
-        state._lastAdjusted = { code: course.code, seq: normSeq, fromZy, toZy: target, name: course.name || course.code, flag };
+      if (res?.ok && isCurrent()) {
+        state._lastAdjusted = { ...adjustment, fromZy, toZy: target };
         state._lastAdjustedTimer = setTimeout(() => {
           state._lastAdjusted = null;
           state._lastAdjustedTimer = null;

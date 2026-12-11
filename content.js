@@ -459,13 +459,8 @@ NX.launch = async function launch() {
   // Resolve semester（OneTHU 同款自动定位最新学期，不再弹 prompt 手动输入）
   const detectedSem = await NX.detectLatestSemester().catch(() => NX.semesterFromDate());
   state._detectedSem = detectedSem;
-  if (!state._semManualPick) {
-    state.SEM = detectedSem;
-  } else if (!NX.isValidSemester(state.SEM)) {
-    state.SEM = detectedSem;
-  }
-  await store.set('sem', state.SEM);
-  const SEM0 = state.SEM;   // 学期切换竞态基准：必须在解析后取！（v1.4.4 修复首启永不落缓存）
+  if (!state._semManualPick || !NX.isValidSemester(state.SEM)) NX.setSemester(detectedSem);
+  const isCurrent = NX.semesterGuard();
   NX.syncSemesterSelect(state.SEM, detectedSem);
   // Resolve grade（静默读取，不弹 prompt 阻塞启动；点顶栏年级胶囊可随时修改）
   state.GRADE = (await store.get('grade')) || 0;
@@ -475,8 +470,12 @@ NX.launch = async function launch() {
   const listEl = $('nextthuxk-list');
   listEl.innerHTML = '<div class="nx-empty"><span class="nx-spin"></span>&ensp;正在读取数据…</div>';
   try {
+    const SEM0 = state.SEM;
+    if (!isCurrent()) return;
+    await store.set('sem', SEM0);
     await NX.loadFavorites(SEM0).catch(e => console.warn(TAG, '收藏读取失败', e));
     let sd = await store.get('staticData');
+    if (!isCurrent()) return;
     if (sd && sd.ver !== DATA_VER) {
       console.log(TAG, 'data version mismatch, clearing cache');
       sd = null;
@@ -504,6 +503,7 @@ NX.launch = async function launch() {
       // 优先于一级课表/培养方案回填（用户十三报：微积分全家桶全按任选算）
       NX.fetchCategoryAttrs().catch(e => { console.warn(TAG, 'category attrs:', e); return {}; }),
     ]);
+    if (!isCurrent()) return;
     state.levelMap = Object.assign({}, levelMap, catAttrs);   // 分类页属性优先
     if (Object.keys(catAttrs || {}).length) console.log(TAG, 'category attrs:', Object.keys(catAttrs).length, '键');
     // 竞态修复：启动窗口内已渲染的搜索行也补上属性/志愿（此前只补池行）
@@ -533,13 +533,16 @@ NX.launch = async function launch() {
       listEl.innerHTML = '<div class="nx-empty"><span class="nx-spin"></span>&ensp;正在补齐候补课程信息…</div>';
       await NX.backfillCandidateMeta(candCourses).catch(e => console.warn(TAG, 'cand meta:', e));
     }
+    if (!isCurrent()) return;
     // 核心池 = 已选 + 候补（预览/暂存/冲突/AI 的基础；搜索结果运行时带标记渲染）
     const pool = selectedCourses.map(c => ({ ...c, selected: true }));
     state.candidateCourses.forEach(c => {
       if (!pool.some(p => p.code === c.code && NX.normSeq(p.seq) === NX.normSeq(c.seq))) pool.push({ ...c, isCandidate: true });
     });
     await NX.knoteLoad().catch(e => console.warn(TAG, 'knote:', e));   // 课表时间持久缓存先于首渲
+    if (!isCurrent()) return;
     state.allCourses = pool;
+    state.semesterLoading = false;
 
     NX.rebuildCourseMap();   // code+seq → course 索引，渲染/查询统一 O(1)
     NX.applyLevelMap(pool);  // 池行类型补齐（必修/限选 chip + 提交选课 flag 用）
@@ -549,6 +552,7 @@ NX.launch = async function launch() {
     // 再慢/再挂也绝不挡已选/候补首屏渲染。
     (async () => {
       const qResult = await NX.fetchQueueData(pool).catch(e => { console.warn(TAG, 'queue:', e); return { map: {}, phase: false }; });
+      if (!isCurrent()) return;
       state.queueDataMap = qResult.map;
       if (qResult.notice) showXkResult({ ok: false, msg: qResult.notice });
       state.isQueuePhase = qResult.phase;   // OneTHU getXkQueueData 语义：xkqkSearch gridData 有无（预选阶段候补非空不代表排队阶段——旧 || 候选兜底把预选也判成排队，志愿同步永远不跑）
@@ -570,12 +574,14 @@ NX.launch = async function launch() {
           // 院系串行扫完（10-20s+）才一次性上屏
           const vol = await NX.fetchVolunteer(pool, {
             onData: m => {
+              if (!isCurrent()) return;
               state.volMap = Object.assign({}, state.volMap, m);   // 全局持久：搜索/跳转新行可取
               NX.applyVolunteer(pool, state.volMap);
               NX.filterCourses();
               try { NX.renderStageCart(); } catch (e) {}   // 暂存条概率同步点亮
             },
           });
+          if (!isCurrent()) return;
           state.volMap = Object.assign({}, state.volMap, vol);
           NX.applyVolunteer(pool, state.volMap);
           // 已选课缺行自愈：院系页缺行/错页（070 分院视图缺行等）导致 volMap
@@ -593,9 +599,10 @@ NX.launch = async function launch() {
             });
             if (missing.length) {
               await NX.runPool(missing, 3, async code => {
+                if (!isCurrent()) return;
                 try {
                   const m2 = await NX.fetchVolCourse(code);
-                  if (Object.keys(m2).length) {
+                  if (isCurrent() && Object.keys(m2).length) {
                     state.volMap = Object.assign({}, state.volMap, m2);
                     // 全量 volMap 重放（applyVolunteer else 分支会无条件清空——
                     // 拿增量套会洗掉兄弟课序行已上屏的志愿数据，mergeServerRows 定案）
@@ -603,6 +610,7 @@ NX.launch = async function launch() {
                   }
                 } catch (e2) { console.warn(TAG, '已选课志愿定向补拉', code, e2); }
               });
+              if (!isCurrent()) return;
               NX.filterCourses();
               try { NX.renderStageCart(); } catch (e) {}
               console.log(TAG, '已选课志愿缺行定向补拉:', missing.length, '课号');
@@ -610,6 +618,7 @@ NX.launch = async function launch() {
           }
         } catch (e) { console.warn(TAG, 'volunteer:', e); }
       }
+      if (!isCurrent()) return;
       const qBtn = state.$('nextthuxk-phase-tag');
       if (qBtn) {
         if (state.isQueuePhase) { qBtn.style.display = 'inline'; qBtn.textContent = '课余量模式'; }
@@ -620,15 +629,14 @@ NX.launch = async function launch() {
       NX.renderQueueSection();
       try { NX.renderStageCart(); } catch (e) {}   // 暂存条概率跟志愿数据一起到（不刷=点之前全灰无数据，点一下才绿）
     })();
-    if (state.SEM === SEM0) {
-      await store.set('staticData', { ver: DATA_VER, plan: state.planData, ts: Date.now() });
-    } else {
-      console.warn(TAG, 'cache write skipped: semester switched during load', SEM0, '->', state.SEM);
-    }
+    if (!isCurrent()) return;
+    await store.set('staticData', { ver: DATA_VER, plan: state.planData, ts: Date.now() });
+    if (!isCurrent()) return;
     renderPlan(state.planData);
     renderPreviewTT(pool.filter(c => c.selected).concat(state.candidateCourses), '当前已选');
     NX.renderQueueSection();
     await renderStageAndDrafts();
+    if (!isCurrent()) return;
     // 暂存区内已是已选/候补的课刷新为整体课表正源（#46 脏时间/假冲突修复；
     // 整体课表在 fetchSelectedCourses 阶段已缓存，这里不产生新请求）
     NX.syncStageWithWholeTT().catch(e => console.warn(TAG, 'stage sync:', e));
@@ -636,7 +644,7 @@ NX.launch = async function launch() {
     NX.finishLaunch({ ts: Date.now() }, selectedCourses.length, 0, false);
     NX.filterCourses();      // 初始落点：浏览模式第 1 页（1 个请求），随时查询
   } catch (e) {
-    listEl.innerHTML = '<div class="nx-empty nx-st err">' + NX.esc(e.message) + '</div>';
+    if (isCurrent()) listEl.innerHTML = '<div class="nx-empty nx-st err">' + NX.esc(e.message) + '</div>';
   } finally { FIN(); }
   checkUpdate();
 };
@@ -963,16 +971,18 @@ $('nextthuxk-sem').onchange = async function () {
   const s = (this.value || '').trim();
   if (!s || s === state.SEM) return;
   state._semManualPick = true;
-  state.SEM = s;
+  NX.setSemester(s);
+  const isCurrent = NX.semesterGuard();
+  NX.hideXkResult();
+  NX.renderVolunteerList();
   state._searchRows = null;
   state._serverSig = null;
   state._browsePage = 1;
   state.volMap = null;
-  await store.set('sem', state.SEM);
   await store.set('staticData', null);
   // 等待进行中的旧 launch 结束（其会在 SEM 已变时弃写缓存），再以新学期重启
-  while (state.launching) await new Promise(r => setTimeout(r, 200));
-  NX.launch();
+  while (isCurrent() && state.launching) await new Promise(r => setTimeout(r, 200));
+  if (isCurrent()) NX.launch();
 };
 $('nextthuxk-grade').onclick = async () => {
   const g = prompt('修改年级（仅影响 AI 对体育课的推荐，不影响其他功能）\n\n1=大一 2=大二 3=大三 4=大四：', String(state.GRADE));

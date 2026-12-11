@@ -26,6 +26,8 @@ NX.ZY_LIMITS = {
 // ─── Shared State ─────────────────────────────────────────────
 NX.state = {
   SEM: '',
+  semesterRevision: 0,
+  semesterLoading: false,
   GRADE: 0,
   BASE: '',
   isZhjwxk: false,
@@ -48,6 +50,22 @@ NX.state = {
   shadow: null,
   $: null,
   updateTimer: null,
+};
+
+NX.setSemester = function (semester) {
+  const { state } = NX;
+  if (state.SEM === semester) return;
+  state.SEM = semester;
+  state.semesterRevision++;
+  state.semesterLoading = true;
+  state._volDepts = {};
+  state._selVolTried = {};
+};
+
+NX.semesterGuard = function () {
+  const { state } = NX;
+  const { SEM, semesterRevision } = state;
+  return () => state.SEM === SEM && state.semesterRevision === semesterRevision;
 };
 
 // ─── Helpers ──────────────────────────────────────────────────

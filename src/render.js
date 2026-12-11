@@ -58,7 +58,8 @@ NX.volunteerControlsHtml = function (course, label = '教务', compact = false) 
     const allowed = canAdjustZy(course.code, course.seq, target);
     const title = '教务 ' + course.name + '：' + current + ' → 第' + target + '志愿' + (allowed ? '' : '（名额已满）');
     return '<button type="button" class="nx-vol-btn" data-code="' + esc(course.code) + '" data-seq="' + esc(course.seq || '0') +
-      '" data-current-zy="' + zy + '" data-target-zy="' + target + '" title="' + esc(title) + '" aria-label="' + esc(title) + '"' +
+      '" data-current-zy="' + zy + '" data-target-zy="' + target + '" data-semester-revision="' + NX.state.semesterRevision +
+      '" title="' + esc(title) + '" aria-label="' + esc(title) + '"' +
       (allowed ? '' : ' disabled') + '>' + (target < zy ? '▲' : '▼') + '</button>';
   }).join('');
   if (compact && !buttons) return '';
@@ -550,26 +551,25 @@ NX.bindCardDelegation = function (el) {
 NX.renderVolunteerList = function () {
   const { state, esc } = NX;
   if (state.rightTab !== 'volunteer') return;
-  const courses = state.allCourses.filter(c => c.selected);
+  const courses = state.semesterLoading ? [] : state.allCourses.filter(c => c.selected);
   const list = state.$('nx-volunteer-list');
   if (!list) return;
   const cntEl = state.$('nx-volunteer-count');
-  if (cntEl) cntEl.textContent = courses.length ? '共 ' + courses.length + ' 门' : '0 门';
+  if (cntEl) cntEl.textContent = state.semesterLoading ? '' : '共 ' + courses.length + ' 门';
 
   const TIER_LABEL = { 1: '一志愿', 2: '二志愿', 3: '三志愿' };
+  const busy = state._adjustingTarget?.isCurrent() ? state._adjustingTarget : null;
+  const lastAdj = state._lastAdjusted?.isCurrent() ? state._lastAdjusted : null;
 
   const hint = state.$('nx-volunteer-hint');
   if (hint) {
-    if (state._adjustingVolunteer) {
-      const t = state._adjustingTarget;
+    if (busy) {
       hint.className = 'nx-volunteer-hint is-busy';
-      hint.innerHTML = '<span class="nx-vol-spin"></span><span>' + (t
-        ? '正在提交教务：「' + esc(t.name) + '」→ ' + esc(NX.flagName(t.flag)) + (TIER_LABEL[t.targetZy] || ('第' + t.targetZy + '志愿')) + '…'
-        : '正在核对教务志愿…') + '</span>';
-    } else if (state._lastAdjusted) {
-      const a = state._lastAdjusted;
+      hint.innerHTML = '<span class="nx-vol-spin"></span><span>正在提交教务：「' + esc(busy.name) + '」→ ' +
+        esc(NX.flagName(busy.flag)) + TIER_LABEL[busy.targetZy] + '…</span>';
+    } else if (lastAdj) {
       hint.className = 'nx-volunteer-hint is-ok';
-      hint.textContent = '✓ 教务已确认：「' + a.name + '」已调至 ' + NX.flagName(a.flag) + (TIER_LABEL[a.toZy] || ('第' + a.toZy + '志愿'));
+      hint.textContent = '✓ 教务已确认：「' + lastAdj.name + '」已调至 ' + NX.flagName(lastAdj.flag) + TIER_LABEL[lastAdj.toZy];
     } else {
       hint.className = 'nx-volunteer-hint';
       hint.textContent = '';
@@ -577,7 +577,8 @@ NX.renderVolunteerList = function () {
   }
 
   if (!courses.length) {
-    list.innerHTML = '<div class="nx-vol-empty-all">暂无已选课程。</div>';
+    list.innerHTML = '<div class="nx-vol-empty-all">' +
+      (state.semesterLoading ? '正在读取本学期志愿…' : '暂无已选课程。') + '</div>';
     return;
   }
 
@@ -649,8 +650,6 @@ NX.renderVolunteerList = function () {
         '<div class="nx-vol-chip-dots"><span>1:' + dots(t1Used, t1Max) + '</span><span>2:' + dots(t2Used, t2Max) + '</span></div></button>';
     }).join('') + '</div>';
 
-  const busy = state._adjustingTarget;
-  const lastAdj = state._lastAdjusted;
   const sections = [];
 
   for (const flag of visibleCats) {
@@ -671,7 +670,7 @@ NX.renderVolunteerList = function () {
     const renderCourseRow = (c, level) => {
       const seqNorm = NX.normSeq(c.seq || '0');
       const isBusyRow = !!(busy && busy.code === c.code && busy.seq === seqNorm);
-      const isAdjRow = !!(lastAdj && lastAdj.code === c.code && lastAdj.seq === seqNorm);
+      const isAdjRow = !!(lastAdj && lastAdj.code === c.code && lastAdj.seq === seqNorm && lastAdj.toZy === level);
       const info = [c.teacher, c.code + '-' + (c.seq || '0')].filter(Boolean).map(esc).join(' · ');
 
       let rightHtml = '';
@@ -696,6 +695,7 @@ NX.renderVolunteerList = function () {
           const label = c.name + '：调至' + type + '第' + target + '志愿';
           return '<button type="button" class="nx-vol-btn nx-vol-seg is-open" data-code="' + esc(c.code) +
             '" data-seq="' + esc(c.seq || '0') + '" data-current-zy="' + level + '" data-target-zy="' + target +
+            '" data-semester-revision="' + state.semesterRevision +
             '" title="' + esc(label) + '" aria-label="' + esc(label) + '"' +
             (state._adjustingVolunteer ? ' disabled' : '') + '>' +
             (showDot ? '<i class="nx-vol-open-dot"></i>' : '') + target + '志愿</button>';

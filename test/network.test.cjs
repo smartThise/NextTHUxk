@@ -311,3 +311,41 @@ test('an interrupted adjustment can be confirmed by a read without resubmission'
   const result = await NX.changeVolunteer('10431295', '1', 2);
   assert.equal(result.ok, true);
 });
+
+test('switching semesters before the token arrives cancels the volunteer POST', async () => {
+  let tokenPageReady;
+  let writes = 0;
+  const { NX } = load(async (_url, options) => {
+    if (options?.method === 'POST') { writes++; return response(business); }
+    return new Promise(resolve => { tokenPageReady = resolve; });
+  });
+  const pending = NX.changeVolunteer('10431295', '1', 2);
+  assert.equal(typeof tokenPageReady, 'function');
+  NX.setSemester('other');
+  tokenPageReady(response(business));
+  assert.equal((await pending).ok, false);
+  assert.equal(writes, 0);
+});
+
+test('a late confirmation is ignored even when returning to the original semester', async () => {
+  let ready, started;
+  const readStarted = new Promise(resolve => { started = resolve; });
+  const { NX } = load(async (_url, options) => {
+    if (options?.method === 'POST') {
+      assert.equal(options.body.get('p_xnxq'), 'fixture');
+      return response(business + '<script>showMsg("修改志愿成功");</script>');
+    }
+    return response(business);
+  });
+  NX.pollUntil = check => check();
+  NX.fetchSelectedCourses = () => {
+    started();
+    return new Promise(resolve => { ready = resolve; });
+  };
+  const pending = NX.changeVolunteer('10431295', '1', 2);
+  await readStarted;
+  NX.setSemester('other');
+  NX.setSemester('fixture');
+  ready([{ code: '10431295', seq: '1', zy: 2 }]);
+  assert.equal((await pending).ok, false);
+});

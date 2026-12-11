@@ -624,7 +624,7 @@ NX.applyVolunteer = function (courses, volData) {
 // ─── Course Selection/Drop API ────────────────────────────────
 
 // 通用：fetch GET 搜索页拿 token → fetch POST 表单 → 从响应 HTML 检测结果
-NX.fetchFormSubmit = async function (searchUrl, postFields) {
+NX.fetchFormSubmit = async function (searchUrl, postFields, { isCurrent } = {}) {
   const { state, fetchPage } = NX;
   const BASE = state.BASE;
   const volunteerChange = postFields.m === 'changeZY';
@@ -632,6 +632,7 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
   try {
     // 1) GET 搜索页，提取 token
     const html = await fetchPage(searchUrl);
+    if (isCurrent && !isCurrent()) return { ok: false, msg: '切换学期，志愿调整未提交' };
     const tokenMatch = html.match(/name="token"\s+value="([^"]+)"/);
     if (!tokenMatch) return { ok: false, msg: '无法获取 token' };
 
@@ -1131,20 +1132,25 @@ NX.dropCourse = async function (code, seq) {
 NX.changeVolunteer = async function (code, seq, targetZy) {
   const { state, fetchFormSubmit } = NX;
   const { SEM, BASE } = state;
+  const isCurrent = NX.semesterGuard();
+  const expired = { ok: false, msg: '学期已切换，请在原学期核对志愿' };
   const searchUrl = BASE + '/xkBks.vxkBksXkbBs.do?m=yxSearchTab&p_xnxq=' + SEM + '&tokenPriFlag=yx';
   const res = await fetchFormSubmit(searchUrl, {
     m: 'changeZY', p_xnxq: SEM, tokenPriFlag: 'yx', page: '',
     tk: '', jhzy_kch: code, jhzy_kxh: seq, jhzy_zy: String(targetZy),
-  });
+  }, { isCurrent });
+  if (!isCurrent()) return expired;
   if (!res.submitted && !res.unknown) return { ok: false, msg: res.msg || '志愿调整提交失败' };
   let observed = 0;
   const confirmed = await NX.pollUntil(async () => {
-    if (state.SEM !== SEM) return false;
+    if (!isCurrent()) return false;
     const selected = await NX.fetchSelectedCourses({ authoritativeOnly: true });
+    if (!isCurrent()) return false;
     const row = selected.find(c => c.code === code && NX.normSeq(c.seq) === NX.normSeq(seq));
     if (row?.zy > 0) observed = Number(row.zy);
     return observed === Number(targetZy);
   }, 500, 3);
+  if (!isCurrent()) return expired;
   if (confirmed) return { ok: true, msg: '志愿已调整为第' + targetZy + '志愿' };
   return { ok: false, msg: observed ? '志愿调整未确认，教务当前显示第' + observed + '志愿' : '暂未读到教务志愿结果，请刷新已选课程核对' };
 };
@@ -1804,9 +1810,10 @@ NX.invalidateWholeTT = function () {
 // 显示成学分数字的行在此一并修复）。返回原数组引用，全程 fail-soft。
 NX.overrideFromWholeTT = async function (rows) {
   if (!rows || !rows.length) return rows;
+  const isCurrent = NX.semesterGuard();
   let map = null;
   try { map = await NX.fetchWholeTimetable(); } catch (e) { map = null; }
-  if (!map) return rows;
+  if (!isCurrent() || !map) return rows;
   let fixed = 0;
   rows.forEach(r => {
     const g = map.get(r.code);
