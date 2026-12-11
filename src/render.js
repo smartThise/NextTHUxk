@@ -815,15 +815,15 @@ NX.jumpToCourse = function (code, seq, teacher, time) {
   });
   [
     'nx-filter-credits', 'nx-filter-period',
-    'nx-filter-conflict', 'nx-filter-reviews', 'nx-sort-by',
+    'nx-filter-conflict', 'nx-filter-review-count', 'nx-filter-review-rating', 'nx-sort-by',
     'nx-filter-tongshi', 'nx-filter-feature', 'nx-filter-grade-filter',
     'nx-filter-bksrem', 'nx-filter-yjsrem'
   ].forEach(id => { const node = $(id); if (node) node.value = ''; });
   $('nx-filter-weekdays')?.querySelectorAll('input:checked').forEach(input => { input.checked = false; });
   if ($('nx-filter-day-clear')) $('nx-filter-day-clear').disabled = true;
-  NX.updateFilterBadge?.();
   const note = $('nx-filter-xknote');
   if (note) note.value = '';
+  NX.updateFilterBadge?.();
 
   search.value = code;
   state._jumpCode = code;
@@ -1430,6 +1430,16 @@ NX.matchesScheduleFilter = function (course, { days, exclude }, period) {
 // 核心池；浏览模式（空关键词）一页一请求翻页，绝不连发。
 /** 服务器查询条件指纹（filterCourses 与全量守卫共用——同指纹才允许互相
  *  覆盖搜索结果；#33 实锤：loadAll 112 行全量被同查询的首页搜索降级回 20 行） */
+NX.hasSearchCriteria = opts => !!(opts.kch || opts.kcm || opts.weekday || opts.section || opts.grade
+  || opts.rxklxm || opts.kctsm || opts.onlyAvailable || opts.gradAvail);
+
+NX.isReviewBrowse = function () {
+  const { $, shadow } = NX.state;
+  return shadow.querySelector('.nx-chip.on')?.dataset.f === 'all'
+    && !!($('nx-filter-review-count').value || $('nx-filter-review-rating').value)
+    && !NX.hasSearchCriteria(NX.buildSearchOpts());
+};
+
 NX.serverSigOf = function () {
   const state = NX.state, $ = state.$;
   return JSON.stringify([
@@ -1437,7 +1447,7 @@ NX.serverSigOf = function () {
     $('nx-filter-tongshi')?.value || '', $('nx-filter-feature')?.value || '',
     $('nx-filter-grade-filter')?.value || '', $('nx-filter-bksrem')?.value || '',
     $('nx-filter-yjsrem')?.value || '', NX.weekdayFilter().serverDay,
-    $('nx-filter-period')?.value || '',
+    $('nx-filter-period')?.value || '', NX.isReviewBrowse(),
   ]);
 };
 
@@ -1503,6 +1513,7 @@ NX.filterCourses = function () {
     state._searchTotalRows = 0;
     state._searchRows = null;
     state._searchRowsFull = false;
+    state._reviewLastPage = 0;
     state._uiPage = 1;
   }
   state._serverSig = serverSig;
@@ -1590,19 +1601,26 @@ NX.filterCourses = function () {
   const xkNote = ($('nx-filter-xknote')?.value || '').trim().toLowerCase();
   if (xkNote) list = list.filter(c => lc(c.xkTextNote).includes(xkNote));
   // ─── 社区评价筛选（thubook）───
-  const rv = $('nx-filter-reviews')?.value;
-  if (rv) {
-    const ok = c => {
-      const t = c._tbRef;
-      if (!t || !t.count) return false;
-      if (rv === 'has') return true;
-      if (rv === 'cnt5') return t.count >= 5;
-      if (rv === 'r45') return t.avg >= 4.5;
-      if (rv === 'r40') return t.avg >= 4;
-      if (rv === 'low') return t.avg <= 3;
-      return true;
-    };
-    list = list.filter(ok);
+  const minReviews = Number($('nx-filter-review-count')?.value || 0);
+  const rating = $('nx-filter-review-rating')?.value;
+  if (minReviews || rating) {
+    if (!NX.tbState.ready) {
+      const el = $('nextthuxk-list');
+      if (NX.tbState.failed) {
+        el.innerHTML = '<div class="nx-empty">社区点评数据加载失败 <button type="button" class="nx-stage-btn">重试</button></div>';
+        el.querySelector('button').onclick = () => { NX.tbEnsureIndex(); NX.filterCourses(); };
+      } else {
+        el.innerHTML = '<div class="nx-empty">正在加载社区点评…</div>';
+        NX.tbEnsureIndex();
+      }
+      return;
+    }
+    list = list.filter(({ _tbRef: review }) => {
+      if (!review || !(review.count >= Math.max(1, minReviews))) return false;
+      if (!rating) return true;
+      if (!Number.isFinite(review.avg) || review.avg <= 0) return false;
+      return rating === 'low' ? review.avg <= 3 : review.avg >= Number(rating);
+    });
   }
   // ─── 排序（复制数组，绝不动 allCourses 本体顺序）───
   const sortBy = $('nx-sort-by')?.value;
@@ -1622,8 +1640,8 @@ NX.filterCourses = function () {
   //    搜索模式 = 本地翻页（已加载池在手，翻页零请求），总页数/总数用
   //    服务端真值，未加载尾部页有不完整提示条 + 加载全部入口。
   const so = NX.buildSearchOpts();
-  const searchMode = !localChip && !!(so.kch || so.kcm || so.weekday || so.section || so.grade
-    || so.rxklxm || so.kctsm || so.onlyAvailable || so.gradAvail);
+  const reviewBrowse = NX.isReviewBrowse();
+  const searchMode = !localChip && (reviewBrowse || NX.hasSearchCriteria(so));
   let show = list;
   if (searchMode) {
     // 页码钳到筛选后实际页数（本地筛掉行后第N页可能越界出空页）
@@ -1633,10 +1651,67 @@ NX.filterCourses = function () {
     show = list.slice((page - 1) * NX.PAGE_SIZE, page * NX.PAGE_SIZE);
   }
   renderCourses(show);
-  NX.renderListFooter({ localChip, searchMode, list, show, weekdayFiltered: weekdays.days.length > 0 });
+  if (reviewBrowse) state._reviewMatchCount = list.length;
+  const filteredLocally = weekdays.days.length > 0 || Boolean(minReviews || rating);
+  NX.renderListFooter({ localChip, searchMode, list, show, filteredLocally, reviewBrowse });
+  if (reviewBrowse && !list.length && state._browseHasMore && !state._searchError && !state._loadingAll && !state._ssBusy
+      && $('nextthuxk-dashboard').classList.contains('active')) {
+    void NX.loadMoreReviewPages();
+  }
 };
 
 NX.PAGE_SIZE = 20;   // OneTHU 同款每页条数
+
+// 空关键词的点评筛选按目录顺序读取，找到下一批匹配后停下，供用户继续浏览。
+NX.loadMoreReviewPages = async function () {
+  const { state } = NX;
+  if (!NX.isReviewBrowse() || !state._reviewLastPage || !state._browseHasMore || state._loadingAll || state._ssBusy) return;
+  const run = NX.beginSearchRun(true);
+  state._loadingAll = true;
+  state._searchError = '';
+  const key = c => c.code + '_' + NX.normSeq(c.seq || '0');
+  const seen = new Set(state._searchRows.map(key));
+  try {
+    NX.filterCourses();
+    while (state._browseHasMore) {
+      const page = state._reviewLastPage + 1;
+      const res = await NX.serverSearch({ ...NX.buildSearchOpts(), page, signal: run.scope.signal, deadline: run.scope.deadline });
+      NX.checkSearchRun(run);
+      if (res.pageKind === 'unknown') throw new Error(res.htmlHead || '教务未返回课程');
+      const rows = (res.rows || []).filter(c => {
+        const k = key(c);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+      if (!rows.length && (res.rows?.length || page <= (res.totalPages || state._searchTotalPages))) {
+        throw new Error('教务未返回新的目录页，请重试');
+      }
+      const selected = new Set(state.allCourses.filter(c => c.selected).map(key));
+      const candidates = new Set(state.candidateCourses.map(key));
+      for (const c of rows) {
+        const k = key(c);
+        c.selected = selected.has(k);
+        c.isCandidate = candidates.has(k);
+      }
+      if (NX.mergeServerRows(rows)) NX.rebuildCourseMap();
+      state._searchRows.push(...rows);
+      state._reviewLastPage = page;
+      state._searchTotalPages = res.totalPages || state._searchTotalPages;
+      state._browseHasMore = rows.length > 0 && (!state._searchTotalPages || page < state._searchTotalPages);
+      const before = state._reviewMatchCount;
+      NX.filterCourses();
+      if (state._reviewMatchCount > before) {
+        state._uiPage = Math.floor(before / NX.PAGE_SIZE) + 1;
+        break;
+      }
+    }
+  } catch (e) {
+    if (NX.currentSearchRun(run) && e.name !== 'AbortError') state._searchError = '查找点评课程失败：' + e.message;
+  } finally {
+    if (NX.finishSearchRun(run)) NX.filterCourses();
+  }
+};
 
 // 底部分页条 + 搜索结果捕捉（OneTHU 同款）：第N页/共M页（共K条记录）、
 // 上一页/下一页、跳至 GO、数据不完整提示 + 「加载当前关键词全部」。
@@ -1644,11 +1719,21 @@ NX.renderListFooter = function (o) {
   const { state } = NX;
   const $ = state.$;
   const listEl = $('nextthuxk-list');
-  if (!listEl || o.localChip || (!o.list.length && !(o.weekdayFiltered && state._searchRows?.length))) return;
+  if (!listEl || o.localChip || (!o.list.length && !(o.filteredLocally && state._searchRows?.length))) return;
   // 搜索模式翻到未加载的尾部页（OneTHU 同款提示；服务端总页数 > 本地已加载）
   if (o.searchMode && !o.show.length) {
-    listEl.innerHTML = o.weekdayFiltered ? '<div class="nx-empty">已加载的课程中暂无匹配结果</div>'
+    listEl.innerHTML = o.filteredLocally ? '<div class="nx-empty">已加载的课程中暂无匹配结果</div>'
       : '<div class="nx-empty">此页未加载——点下方「加载当前关键词全部」后可查看</div>';
+  }
+  if (o.reviewBrowse && state._browseHasMore) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'nx-stage-btn';
+    more.disabled = !!state._loadingAll;
+    more.textContent = state._loadingAll ? '正在查找目录第 ' + (state._reviewLastPage + 1) + ' 页…'
+      : state._searchError ? '重试查找后续课程' : '继续查找有点评的课程';
+    more.onclick = NX.loadMoreReviewPages;
+    listEl.appendChild(more);
   }
   const mkBtn = (label, dis, onclick) => {
     const b = document.createElement('button');
@@ -1659,9 +1744,9 @@ NX.renderListFooter = function (o) {
     return b;
   };
   // 数据不完整提示（OneTHU 同款）：宽泛词只探测了前几页 → 显式补齐入口
-  if (o.searchMode && state._searchIncomplete && !state._jumpCrawling) {
+  if (!o.reviewBrowse && o.searchMode && state._searchIncomplete && !state._jumpCrawling) {
     const html = '<div class="nx-st" style="display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;padding:8px 0 2px;font-size:11px;color:#b8860b">' +
-      '数据不完整：已加载 ' + o.list.length + ' 门' +
+      '数据不完整：已加载 ' + (state._searchRows || []).length + ' 门' +
       (state._searchTotalPages > 0 ? '，教务共 ' + state._searchTotalPages + ' 页' : '') +
       (state._searchTotalRows > 0 ? '（共 ' + state._searchTotalRows + ' 门）' : '') +
       '<button type="button" class="nx-stage-btn nx-loadall" style="margin-left:6px"' + (state._loadingAll ? ' disabled' : '') + '>' +
@@ -1692,13 +1777,15 @@ NX.renderListFooter = function (o) {
     const fNow = state.shadow.querySelector('.nx-chip.on')?.dataset.f || 'all';
     const clientFiltered = fNow === 'available' || $('nx-filter-conflict')?.value
       || $('nx-filter-credits')?.value || ($('nx-filter-xknote')?.value || '').trim()
-      || state.activeGroup || o.weekdayFiltered;
+      || state.activeGroup || o.filteredLocally;
     if (clientFiltered) {
       totalPages = Math.max(1, Math.ceil(o.list.length / NX.PAGE_SIZE));
       curPage = Math.min(Math.max(1, state._uiPage || 1), totalPages);
       gotoPage = n => { state._uiPage = Math.min(n, totalPages); NX.filterCourses(); };
       nextDis = curPage >= totalPages;
       cur.textContent = '第 ' + curPage + ' 页 / 共 ' + totalPages + ' 页（当前条件 ' + o.list.length + ' 条）';
+      if (o.reviewBrowse) cur.textContent += ' · 已查目录 ' + state._reviewLastPage
+        + (state._searchTotalPages ? '/' + state._searchTotalPages : '') + ' 页';
     } else {
       totalPages = state._searchTotalPages || Math.max(1, Math.ceil(o.list.length / NX.PAGE_SIZE));
       curPage = Math.min(Math.max(1, state._uiPage || 1), totalPages);
@@ -1714,7 +1801,7 @@ NX.renderListFooter = function (o) {
     nextDis = !state._browseHasMore && !(totalPages > curPage);
     cur.textContent = '第 ' + curPage + ' 页' +
       (totalPages > 0 ? ' / 共 ' + totalPages + ' 页' : '') +
-      (o.weekdayFiltered ? '（本页 ' + o.list.length + ' 条符合）'
+      (o.filteredLocally ? '（本页 ' + o.list.length + ' 条符合）'
         : state._searchTotalRows > 0 ? '（共 ' + state._searchTotalRows + ' 条记录）' : ' · 随时查询');
   }
   const doJump = () => {
@@ -1913,9 +2000,9 @@ NX.runServerSearch = async function () {
       const opts = NX.buildSearchOpts();
       opts.signal = run.scope.signal;
       opts.deadline = run.scope.deadline;
-      const queryMode = !!(opts.kch || opts.kcm || opts.weekday || opts.section || opts.grade
-        || opts.rxklxm || opts.kctsm || opts.onlyAvailable || opts.gradAvail);
-      if (!queryMode) opts.page = state._browsePage || 1;   // 浏览模式：单页
+      const queryMode = NX.hasSearchCriteria(opts);
+      const reviewBrowse = NX.isReviewBrowse();
+      if (!queryMode) opts.page = reviewBrowse ? 1 : state._browsePage || 1;
       try {
         let res = queryMode ? await NX.serverSearchStorm(opts) : await NX.serverSearch(opts);
         NX.checkSearchRun(run);
@@ -1970,6 +2057,10 @@ NX.runServerSearch = async function () {
         } else {
           state._searchRows = res.rows || [];
           state._browseHasMore = res.pageKind === 'ok' && (res.rows || []).length > 0;
+          if (reviewBrowse) {
+            state._reviewLastPage = 1;
+            if (res.totalPages === 1) state._browseHasMore = false;
+          }
           // 搜索结果合并进会话池（暂存/简介/选课按钮即刻可用——否则 addToStage
           // 的 allCourses.find 落空，搜索卡片点暂存静默无效；code_seq 去重，
           // 池内已有行跳过，已选/队列 chip 按 selected/isCandidate 过滤不受污染）

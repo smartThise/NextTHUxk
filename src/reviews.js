@@ -42,6 +42,7 @@ var NX = NX || {};
   // ─── 状态 ──────────────────────────────────────────────────
   const S = {
     ready: false,
+    failed: false,
     loadingPromise: null,
     entries: [],            // [{kcm,jsm,kkdw,sqid,tid,count,avg,nt:[tokens]}]
     bySqid: new Map(),
@@ -88,12 +89,13 @@ var NX = NX || {};
       push(byNameT, nk + '\u0001' + tKey(e.nt), e);
       push(byName, nk, e);
     }
+    if (!entries.length) throw new Error('点评索引为空');
     S.entries = entries; S.bySqid = bySqid; S.byNameT = byNameT; S.byName = byName;
     S.ready = true;
   }
 
   async function fetchIndex() {
-    const res = await fetch(TB_DATA + 'with_comment_index.json', { credentials: 'omit' });
+    const res = await fetch(TB_DATA + 'with_comment_index.json', { credentials: 'omit', signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return slimIndex(await res.json());
   }
@@ -101,6 +103,8 @@ var NX = NX || {};
   // SWR：先秒用缓存建图；超过 TTL 后台静默刷新（单飞行 promise 防并发）
   NX.tbEnsureIndex = function () {
     if (S.loadingPromise) return S.loadingPromise;
+    if (S.ready) return Promise.resolve(true);
+    S.failed = false;
     S.loadingPromise = (async () => {
       let cached = null, cachedTs = 0;
       try {
@@ -110,7 +114,8 @@ var NX = NX || {};
       if (cached && cached.v === IDX_VER && cached.courses) {
         try { buildMaps(cached); } catch (e) { console.warn(TAG, 'cache build fail', e); }
       }
-      const fresh = cached && (Date.now() - cachedTs) < IDX_TTL;
+      if (S.ready) reattachAll();
+      const fresh = S.ready && (Date.now() - cachedTs) < IDX_TTL;
       if (!fresh) {
         try {
           const idx = await fetchIndex();
@@ -124,21 +129,22 @@ var NX = NX || {};
         fetchIndex().then(idx => {
           buildMaps(idx);
           reattachAll();
-          try { NX.store.set(IDX_KEY, idx); NX.store.set(TS_KEY, Date.now()); } catch (e) {}
+          return Promise.all([NX.store.set(IDX_KEY, idx), NX.store.set(TS_KEY, Date.now())]);
         }).catch(() => {});
       }
       return S.ready;
-    })();
+    })().finally(() => {
+      S.loadingPromise = null;
+      S.failed = !S.ready;
+      if (S.failed && NX.state.$) NX.filterCourses();
+    });
     return S.loadingPromise;
   };
 
   function reattachAll() {
-    try {
-      if (NX.state && Array.isArray(NX.state.allCourses) && NX.state.allCourses.length && typeof NX.tbAttach === 'function') {
-        NX.tbAttach(NX.state.allCourses);
-        if (typeof NX.filterCourses === 'function') NX.filterCourses();   // 重绘徽章（fail-soft）
-      }
-    } catch (e) {}
+    NX.tbAttach(NX.state.allCourses);
+    NX.tbAttach(NX.state._searchRows);
+    if (NX.state.$) NX.filterCourses();
   }
 
   // ─── 匹配（三级降级）───────────────────────────────────────
