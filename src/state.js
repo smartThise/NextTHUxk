@@ -88,35 +88,37 @@ NX.originOf = function (code) {
 };
 NX.ORIGIN_COLORS = { '北大': '#c0392b', '北大研': '#c0392b', '北外': '#1f4e79' };
 
-// 冲突检测（区间重叠制，OneTHU 同款语义）：课程大节 → 钟点区间，自定义
-// 占用直接用钟点区间；跨边界部分重叠也能测出（旧版按「同日同大节」精确
-// 匹配，8:00-9:35 与 9:00-10:30 这类跨界重叠全漏）。
-NX.detectConflicts = function (courses) {
-  const { parseTimeSlots, SLOT_RANGE, pvToMin } = NX;
-  const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-  const slotNames = ['1-2节', '3-4节', '5-6节', '7-8节', '9-10节', '11-12节'];
-  const spans = [];   // {dayN, begin, end, name, when}
-  const conflicts = [];
-  const addSpan = (dayN, begin, end, name, when) => {
-    for (const s of spans) {
-      if (s.dayN === dayN && begin < s.end && s.begin < end) {
-        conflicts.push({ day: dayNames[dayN - 1], slot: when, a: s.name, b: name });
-      }
-    }
-    spans.push({ dayN, begin, end, name, when });
-  };
-  courses.concat(NX.state.manualEvents || []).forEach(c => {
-    if (c.manual && c.begin && c.end && c.day && pvToMin(c.begin) < pvToMin(c.end)) {
-      addSpan(Number(c.day), pvToMin(c.begin), pvToMin(c.end), c.name, c.begin + '-' + c.end);
-      return;
-    }
-    parseTimeSlots(c.time).forEach(({ day, slot }) => {
-      const d = dayNames.indexOf(day) + 1;
-      const s = slotNames.indexOf(slot) + 1;
-      const r = SLOT_RANGE[s - 1];
-      if (d && r) addSpan(d, r[0], r[1], c.name, slot);
-    });
+// 课表绘制和冲突检测共用同一组星期、起止分钟。旧版按大节保存的占用也走这里。
+NX.scheduleRanges = function (c) {
+  const slots = NX.parseTimeSlots(c.time);
+  if (slots.length) return slots.map(({ day, slot }) => {
+    const period = (parseInt(slot, 10) + 1) / 2;
+    const [begin, end] = NX.SLOT_RANGE[period - 1];
+    return { day: '一二三四五六日'.indexOf(day[1]) + 1, begin, end, slot };
   });
+  if (c.manual && c.begin && c.end) {
+    const day = Number(c.day), begin = NX.pvToMin(c.begin), end = NX.pvToMin(c.end);
+    if (Number.isInteger(day) && day >= 1 && day <= 7 && begin < end) return [{ day, begin, end }];
+  }
+  return NX.clockRangesOf(c.note || c.xkTextNote, c.time);
+};
+NX.formatClock = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+NX.rangeLabel = r => r.slot || NX.formatClock(r.begin) + '-' + NX.formatClock(r.end);
+NX.rangesOverlap = (a, b) => a.day === b.day && a.begin < b.end && b.begin < a.end;
+
+NX.detectConflicts = function (courses) {
+  const spans = [];
+  const conflicts = [];
+  for (const c of courses.concat(NX.state.manualEvents || [])) {
+    for (const r of NX.scheduleRanges(c)) {
+      for (const prev of spans) {
+        if (prev.course !== c && NX.rangesOverlap(prev, r)) {
+          conflicts.push({ day: '周' + '一二三四五六日'[r.day - 1], slot: NX.rangeLabel(r), a: prev.course.name, b: c.name });
+        }
+      }
+      spans.push({ ...r, course: c });
+    }
+  }
   return conflicts;
 };
 
@@ -342,20 +344,19 @@ NX.getPreviewCourses = function () {
   return [];
 };
 
-// 预览课表槽位索引（引用+长度双重失效）：slotKey → [占用课程列表]
+// 按星期索引当前预览中的所有占用区间。
 NX._pvRef = null; NX._pvLen = -1; NX._pvIdx = null;
 NX.invalidatePreview = function () { NX._pvRef = null; NX._pvLen = -1; NX._pvIdx = null; };
 NX.previewSlotIndex = function () {
   const previewCourses = NX.getPreviewCourses();
   const manualEvents = NX.state.manualEvents || [];
-  const version = previewCourses.length + '|' + manualEvents.map(e => e.id + ':' + e.time).join(',');
+  const version = previewCourses.length + '|' + manualEvents.map(e => [e.id, e.day, e.begin, e.end, e.time].join(':')).join(',');
   if (NX._pvRef !== previewCourses || NX._pvLen !== version) {
     const idx = new Map();
     previewCourses.concat(manualEvents).forEach(pc => {
-      NX.parseTimeSlots(pc.time || '').forEach(({ day, slot }) => {
-        const k = day + '|' + slot;
-        if (!idx.has(k)) idx.set(k, []);
-        idx.get(k).push({ name: pc.name || pc.code, code: pc.code, seq: String(pc.seq || '0') });
+      NX.scheduleRanges(pc).forEach(r => {
+        if (!idx.has(r.day)) idx.set(r.day, []);
+        idx.get(r.day).push({ ...r, course: pc });
       });
     });
     NX._pvRef = previewCourses;
@@ -398,6 +399,7 @@ NX.showManualEventModal = function () {
     await NX.store.set('manualEvents', state.manualEvents);
     NX.invalidatePreview();
     NX.renderPreviewTT(NX.getPreviewCourses(), $('nextthuxk-preview-info')?.textContent || '当前已选');
+    NX.renderStageCart();
     NX.filterCourses();
     mask.classList.remove('show');
     NX.showXkResult({ ok: true, msg: '已添加「' + name + '」（周' + '一二三四五六日'[day - 1] + ' ' + begin + '-' + end + '）' });
@@ -413,6 +415,7 @@ NX.removeManualEvent = async function (id) {
   await NX.store.set('manualEvents', state.manualEvents);
   NX.invalidatePreview();
   NX.renderPreviewTT(NX.getPreviewCourses(), state.$('nextthuxk-preview-info')?.textContent || '当前已选');
+  NX.renderStageCart();
   NX.filterCourses();
   NX.showXkResult({ ok: true, msg: '已删除「' + name + '」' });
 };
@@ -420,18 +423,21 @@ NX.removeManualEvent = async function (id) {
 NX.findPreviewConflicts = function (course) {
   const idx = NX.previewSlotIndex();
   if (!idx.size) return [];
-  const selfSeq = String(course.seq || '0');
+  const selfSeq = NX.normSeq(course.seq);
   const conflicts = [];
   const seen = new Set();
-  for (const { day, slot } of NX.parseTimeSlots(course.time || '')) {
-    const hits = idx.get(day + '|' + slot);
-    if (!hits) continue;
-    for (const h of hits) {
-      if (h.code === course.code && h.seq === selfSeq) continue;
-      const k = h.name + '|' + day + '|' + slot;
+  for (const r of NX.scheduleRanges(course)) {
+    for (const h of idx.get(r.day) || []) {
+      if (!NX.rangesOverlap(r, h)) continue;
+      const other = h.course;
+      if (other === course || (!other.manual && other.code && other.code === course.code && NX.normSeq(other.seq) === selfSeq)) continue;
+      const name = other.name || other.code;
+      const day = '周' + '一二三四五六日'[r.day - 1];
+      const slot = NX.rangeLabel(other.manual ? h : r);
+      const k = name + '|' + day + '|' + slot;
       if (seen.has(k)) continue;
       seen.add(k);
-      conflicts.push({ name: h.name, day, slot });
+      conflicts.push({ name, day, slot });
     }
   }
   return conflicts;

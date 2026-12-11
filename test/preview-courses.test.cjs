@@ -117,3 +117,16 @@ test('only the official priority label marks an optional selection as priority',
   assert.equal(selected[1].zy, 2);
   assert.equal(selected[1].typeCode, '007');
 });
+
+test('custom occupancy conflicts with overlapping courses on the same weekday', () => {
+  const { NX } = load();
+  const monday = course('A', '一', '');
+  const event = { id: 1, manual: true, name: '例会', day: 1, begin: '09:00', end: '10:30', time: '' };
+  NX.state.manualEvents = [event];
+  assert.equal(NX.findPreviewConflicts(monday)[0].name, '例会');
+  assert.equal(NX.findPreviewConflicts(course('B', '二', '')).length, 0);
+  assert.equal(NX.findPreviewConflicts({ time: '周一10:30-11:30' }).length, 0);
+  assert.equal(NX.detectConflicts([monday]).length, 1);
+  NX.state.manualEvents = [];
+  assert.equal(NX.findPreviewConflicts(monday).length, 0);
+});
