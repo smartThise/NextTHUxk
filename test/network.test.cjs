@@ -250,7 +250,8 @@ test('volunteer change rejection reports the server message', async () => {
 });
 
 test('an expired token page remains a failure instead of a false success', async () => {
-  const expiredPage = business + '<script>showMsg("令牌(token)失效，请尝试重新提交一遍。");</script>';
+  const expiredPage = business + '<script>showMsg("令牌(token)失效，请尝试重新提交一遍。");</script>' +
+    '<div>选课成功后请核对课表</div>';
   const { NX } = load(async (url, options) => options && options.method === 'POST' ? response(expiredPage) : response(business));
   const res = await NX.fetchFormSubmit(NX.state.BASE + '/xkBks.vxkBksXkbBs.do?m=yxSearchTab', {
     m: 'changeZY', p_xnxq: 'fixture', tokenPriFlag: 'yx', page: '',

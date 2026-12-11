@@ -644,30 +644,26 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
     };
     const respText = await readText(resp);
     if (respText.includes('accessDenied')) return { ok: false, msg: '操作被拒绝（会话失效）' };
-    if (respText.includes('加入队列成功')) return { ok: true, submitted: true, msg: '已加入候补队列' };
-    if (respText.includes('选课成功')) return { ok: true, submitted: true, msg: '选课成功' };
 
-    // 4.5) 服务端提示（showMsg）优先：changeZY 成功页正文自带「您的选课学分
-    // 上限为…」模板，脚本注释里也有「调用因冲突失败」——直接拿整页跑拒绝
-    // 字典会把真正成功的志愿调整误报为失败（实测：点▲服务端已改成功，插件
-    // 却提示失败且不刷新）。先取服务端提示，明确成功立即短路；拒绝判定也
-    // 优先只看这条提示，避免模板文本/注释误伤。
-    const showMsg = ((respText.match(/showMsg\(\s*["']([^"']*)["']\s*\)/) || [])[1] || '')
-      .replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ').trim();
+    // 教务结果提示优先于页面模板文案，避免把拒绝当成功，或被通用学分上限提示误伤。
+    const notice = /\bshowMsg\s*\(\s*(?:"([^"\r\n]{1,500})"|'([^'\r\n]{1,500})')\s*\)/i.exec(respText);
+    const showMsg = (notice?.[1] ?? notice?.[2] ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ').trim();
     const alertMsg = (respText.match(/alert\(["']([^"']{2,160})["']/) || [])[1];
-    if (showMsg && /成功/.test(showMsg) && !/未成功|不成功|没成功|未能成功|失败|无法|不能/.test(showMsg)) {
-      return { ok: true, submitted: true, msg: showMsg };
+    const resultText = showMsg || respText;
+    const failedNotice = showMsg && /未(?:能)?(?:选课|加入队列|修改志愿|调整志愿)?成功|不成功|没成功|失败|无法|不能|不允许|拒绝|令牌.{0,20}失效/.test(showMsg);
+    if (!failedNotice) {
+      if (resultText.includes('加入队列成功')) return { ok: true, submitted: true, msg: '已加入候补队列' };
+      if (resultText.includes('选课成功')) return { ok: true, submitted: true, msg: '选课成功' };
+      const volunteerSuccess = /(?:修改|调整)志愿成功|志愿(?:修改|调整)成功|成功(?:修改|调整)志愿|^操作成功[。！!]?$/;
+      if (postFields.m === 'changeZY' && volunteerSuccess.test(showMsg)) {
+        return { ok: true, submitted: true, msg: showMsg };
+      }
     }
-    // 4.6) 业务拒绝字典（OneTHU 实证扩充，xk-1.5.1）：命中即明确失败并带出可读
-    // 文案——此前未知响应一律 ok:true 假成功（时间冲突/学分上限/先修不符等拒绝
-    // 页全中招，用户还以为选上了）。成功串已先行短路，此处只看服务端提示；
-    // 没有 showMsg 的旧页面才回退整页，尽量不误伤成功页模板。
-    const rejectText = showMsg || respText;
     const REJECT_RE = /时间冲突|上课时间冲突|先修|不符合|不允许|无法选课|选课失败|提交失败|余量不足|课余量不足|人数已满|已选满|请先|验证码|超出|达不到|不满足|存在冲突|已选过|重复选课|操作被拒绝|被拒绝|失败|上限|已选课程学分/;
-    if (REJECT_RE.test(rejectText)) {
-      const plain = rejectText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    if (failedNotice || REJECT_RE.test(resultText)) {
+      const plain = resultText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       const snippet = (plain.match(/[^ ]{0,20}(?:冲突|先修|不符合|不允许|无法|失败|不足|已满|超出|请先|验证码|拒绝)[^ ]{0,30}/) || [])[0];
-      return { ok: false, msg: ((showMsg || alertMsg || snippet || '选课被教务拒绝').trim()).slice(0, 120) };
+      return { ok: false, submitted: false, msg: (showMsg || alertMsg || snippet || '选课被教务拒绝').trim().slice(0, 120) };
     }
 
     // 4) 检测是否弹出"是否排队"的 confirm
@@ -701,7 +697,7 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
     // 未知响应：不再假成功——标记 unknown 交调用方轮询确认（OneTHU xk-1.5.1）
     return {
       ok: false, submitted: false, unknown: true,
-      msg: alertMsg || ('响应无法识别：' + respText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)),
+      msg: showMsg || alertMsg || ('响应无法识别：' + respText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)),
     };
   } catch (e) {
     console.error('[NextTHUxk] fetchFormSubmit ERROR:', e);
