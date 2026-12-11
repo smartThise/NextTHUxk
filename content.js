@@ -124,6 +124,7 @@ const HTML = `
             <button class="nx-chip" data-f="all">全部</button>
             <button class="nx-chip" data-f="available">可选</button>
             <button class="nx-chip" data-f="selected">已选</button>
+            <button class="nx-chip" data-f="favorites">只看收藏</button>
             <button class="nx-chip" data-f="required">必修</button>
             <button class="nx-chip" data-f="elective">限选</button>
             <button class="nx-chip" data-f="sports">体育</button>
@@ -451,6 +452,7 @@ NX.launch = async function launch() {
   const listEl = $('nextthuxk-list');
   listEl.innerHTML = '<div class="nx-empty"><span class="nx-spin"></span>&ensp;正在读取数据…</div>';
   try {
+    await NX.loadFavorites(SEM0).catch(e => console.warn(TAG, '收藏读取失败', e));
     let sd = await store.get('staticData');
     if (sd && sd.ver !== DATA_VER) {
       console.log(TAG, 'data version mismatch, clearing cache');
@@ -495,7 +497,7 @@ NX.launch = async function launch() {
       shadow.querySelectorAll('.nx-chip').forEach(c => c.classList.toggle('on', c.dataset.f === 'all'));
       activeChip = 'all';
     }
-    if (activeChip === 'plan') {
+    if (activeChip === 'plan' || activeChip === 'favorites') {
       // 停留在培养方案首屏时不阻塞后台暂存/概率回填（无需等待首页浏览完成）
       if (NX.finishInitialBrowse) NX.finishInitialBrowse(true);
     } else {
@@ -781,6 +783,15 @@ NX.startVolAutoSync = function () {
 };
 
 // ─── Event Bindings ───────────────────────────────────────────
+NX.browser.storage.onChanged?.addListener(NX.favoriteStorageChanged);
+NX.refreshFavoriteControls = function () {
+  if (shadow.querySelector('.nx-chip.on')?.dataset.f === 'favorites') { filterCourses(); return; }
+  shadow.querySelectorAll('.nx-favorite').forEach(btn => {
+    const saved = state.favorites.has(NX.favoriteKey(btn.closest('.nx-card').dataset));
+    btn.setAttribute('aria-pressed', String(saved));
+    btn.textContent = saved ? '★ 已收藏' : '☆ 收藏';
+  });
+};
 $('nextthuxk-launch').onclick = NX.launch;
 $('nextthuxk-exit').onclick = () => toggle(false);
 
@@ -972,6 +983,11 @@ shadow.querySelectorAll('.nx-chip').forEach(chip => {
     state._userPickedChip = true;
     shadow.querySelectorAll('.nx-chip').forEach(c => c.classList.remove('on'));
     chip.classList.add('on');
+    if (chip.dataset.f === 'favorites') {
+      NX.cancelServerSearch(false);
+      NX.finishInitialBrowse(true);
+      state.activeGroup = null;
+    }
     filterCourses();
   };
 });

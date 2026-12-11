@@ -392,7 +392,8 @@ var NX = NX || {};
     if (!el) return;
     const q = inp.value.trim().toLowerCase();
     if (!q) { hideSuggest(); return; }
-    const list = NX.state.allCourses || [];
+    const list = NX.state.shadow.querySelector('.nx-chip.on')?.dataset.f === 'favorites'
+      ? NX.favoriteCourses() : NX.state.allCourses || [];
     if (!list.length) { hideSuggest(); return; }
     const scored = [];
     for (const c of list) {

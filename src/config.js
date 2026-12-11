@@ -33,6 +33,8 @@ NX.state = {
   planData: [],
   activeGroup: null,
   stageCart: [],
+  favorites: new Map(),
+  favoritesSemester: '',
   savedDrafts: [],
   manualEvents: [],
   queueDataMap: {},

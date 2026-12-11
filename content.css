@@ -861,6 +861,10 @@
   gap: 5px;
   flex-shrink: 0;
 }
+.nx-favorite[aria-pressed="true"] {
+  color: var(--nx-amber);
+  background: var(--nx-amber-soft);
+}
 
 /* Zone ② Core Facts Row */
 .nx-card-facts {

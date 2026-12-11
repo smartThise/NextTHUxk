@@ -77,6 +77,11 @@ NX.courseCardHtml = function (c, ctx) {
   }
   const cand = ctx.candMap.get(qKey);
   const official = NX.getCourse(c.code, c.seq);
+  const favorite = state.favorites.get(qKey);
+  const snapshot = favorite === c;
+  const favoriteButton = '<button type="button" class="nx-stage-btn nx-favorite" aria-label="收藏此教学班" aria-pressed="' +
+    !!favorite + '"' + (state.favoritesSemester !== state.SEM || !state.SEM ? ' disabled' : '') + '>' +
+    (favorite ? '★ 已收藏' : '☆ 收藏') + '</button>';
   const selected = official?.selected ? official : null;
   const _org = NX.originOf(c.code);
   const defFlag = baseFlag(c);
@@ -120,6 +125,22 @@ NX.courseCardHtml = function (c, ctx) {
     ? '<div class="nx-conflict-strip">冲突：' + pConflicts.slice(0, 3).map(cf => '<span class="nx-conflict-chip">' + esc(cf.day + cf.slot + ' ' + cf.name) + '</span>').join('') + '</div>'
     : '';
 
+  const noteHtml = c.xkTextNote ? '<div class="nx-course-note"><b>说明：</b>' + esc(c.xkTextNote) + '</div>' : '';
+  const header = '<div class="nx-card' + (selected ? ' nx-selected' : '') + '" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-tid="' + esc(c.teacherId || '') + '" data-teacher="' + esc(c.teacher || '') + '">' +
+    '<div class="nx-card-shell">' +
+      '<div class="nx-card-top">' +
+        '<div class="nx-card-title-group">' +
+          (_org ? '<span class="nx-tag" style="color:#fff;background:' + (NX.ORIGIN_COLORS[_org] || '#666') + ';border:none">' + _org + '</span>' : '') +
+          '<span class="nx-card-name">' + esc(c.name) + '</span>' +
+          '<span class="nx-card-credit">' + c.credits + '学分</span>' +
+          '<span class="nx-card-code">' + esc(c.code) + (c.seq && c.seq !== '0' ? '-' + esc(c.seq) : '') + '</span>' +
+        '</div>' +
+        '<div class="nx-card-status">' + (snapshot ? '' : remPillHtml + statusPillHtml) + favoriteButton + '</div>' +
+      '</div>' +
+      '<div class="nx-card-facts">' + factParts.join('') + '</div>' +
+      conflictHtml;
+  if (snapshot) return header + noteHtml + '<div class="nx-card-actions"><button type="button" class="nx-detail-btn nx-favorite-lookup">查看最新课程信息</button></div></div></div>';
+
   // ③ 中部右栏：精炼容量条 + 志愿摘要 + 整齐 3×3 概率矩阵
   const volParts = [];
   const isTy = c.attr === '体育' || c.department?.includes('体育') || c.name?.includes('体育') || c.typeLabel === '体育';
@@ -161,7 +182,6 @@ NX.courseCardHtml = function (c, ctx) {
 
   // ③ 中部左栏：简介按钮 + 选课社区评分 + 选课说明
   const tbHtml = NX.tbBadgeHtml(c);
-  const noteHtml = c.xkTextNote ? '<div class="nx-course-note"><b>说明：</b>' + esc(c.xkTextNote) + '</div>' : '';
   const detail = [c.capacity ? '容量 ' + c.capacity : '', c.remaining !== undefined ? '余 ' + c.remaining : ''].filter(Boolean).join(' · ');
 
   const probCssColor = p => p.prob < 0 ? 'var(--nx-faint)' : p.prob >= 0.8 ? 'var(--nx-green)' : p.prob >= 0.5 ? 'var(--nx-amber)' : 'var(--nx-red)';
@@ -217,19 +237,7 @@ NX.courseCardHtml = function (c, ctx) {
       '<button class="nx-select-btn nx-queue-btn" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '">排队选课</button>';
   }
 
-  return '<div class="nx-card' + (selected ? ' nx-selected' : '') + '" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-tid="' + esc(c.teacherId || '') + '" data-teacher="' + esc(c.teacher || '') + '">' +
-    '<div class="nx-card-shell">' +
-      '<div class="nx-card-top">' +
-        '<div class="nx-card-title-group">' +
-          (_org ? '<span class="nx-tag" style="color:#fff;background:' + (NX.ORIGIN_COLORS[_org] || '#666') + ';border:none">' + _org + '</span>' : '') +
-          '<span class="nx-card-name">' + esc(c.name) + '</span>' +
-          '<span class="nx-card-credit">' + c.credits + '学分</span>' +
-          '<span class="nx-card-code">' + esc(c.code) + (c.seq && c.seq !== '0' ? '-' + esc(c.seq) : '') + '</span>' +
-        '</div>' +
-        '<div class="nx-card-status">' + remPillHtml + statusPillHtml + '</div>' +
-      '</div>' +
-      '<div class="nx-card-facts">' + factParts.join('') + '</div>' +
-      conflictHtml +
+  return header +
       '<div class="nx-card-mid">' +
         '<div class="nx-card-desc">' +
           '<div class="nx-card-desc-acts"><button class="nx-detail-btn" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-tid="' + esc(c.teacherId || '') + '">简介</button>' + tbHtml + '</div>' +
@@ -450,7 +458,19 @@ NX.bindCardDelegation = function (el) {
       return;
     }
     const cls = btn.classList;
-    if (cls.contains('nx-detail-btn')) {
+    if (cls.contains('nx-favorite') || cls.contains('nx-favorite-lookup')) {
+      const card = btn.closest('.nx-card');
+      const c = NX.state.renderList.find(row => NX.favoriteKey(row) === NX.favoriteKey(card.dataset));
+      if (!c) return;
+      if (cls.contains('nx-favorite-lookup')) {
+        NX.jumpToCourse(c.code, c.seq, c.teacher, c.time);
+        return;
+      }
+      const save = btn.getAttribute('aria-pressed') !== 'true';
+      btn.disabled = true;
+      NX.setFavorite(c, save).then(NX.refreshFavoriteControls)
+        .catch(() => showXkResult({ ok: false, msg: '收藏保存失败，请重试' })).finally(() => { btn.disabled = false; });
+    } else if (cls.contains('nx-detail-btn')) {
       showCourseModal(btn.dataset.code, btn.dataset.tid, btn.dataset.seq);
     } else if (cls.contains('nx-tb-badge')) {
       if (showReviewsModal) showReviewsModal(btn.dataset.code, btn.dataset.seq);
@@ -1508,12 +1528,22 @@ NX.filterCourses = function () {
   state._serverSig = serverSig;
   // 必修/限选/体育也是本地池过滤（用户二十二报：v1.5.0 语义——chip 过滤
   // 课程池而非当前搜索行；搜索行是浏览快照，attr 覆盖稀疏，滤完必空）
-  const localChip = f === 'selected' || f === 'queue' || f === 'required' || f === 'elective' || f === 'sports';
+  const localChip = f === 'favorites' || f === 'selected' || f === 'queue' || f === 'required' || f === 'elective' || f === 'sports';
 
   let list;
   if (localChip) {
     list = allCourses;
-    if (f === 'selected') {
+    if (f === 'favorites') {
+      list = NX.favoriteCourses();
+      if (NX.tbState?.ready) NX.tbAttach(list);
+      if (!list.length) {
+        renderCourses([]);
+        $('nextthuxk-list').innerHTML = state.SEM && state.favoritesSemester === state.SEM
+          ? '<div class="nx-empty">本学期还没有收藏。点击课程卡片上的「☆ 收藏」即可添加。</div>'
+          : '<div class="nx-empty">收藏尚未加载，请稍候或重新打开工作台。</div>';
+        return;
+      }
+    } else if (f === 'selected') {
       const seen = new Set();
       const candKeys = new Set(candidateCourses.map(c => c.code + '_' + NX.normSeq(c.seq || '0')));
       list = list.filter(c => {
@@ -2017,6 +2047,7 @@ NX.runServerSearch = async function () {
 };
 // 防抖入口（filterCourses 用）；immediate=true 时跳过防抖立即查（回车/跳转用）
 NX.scheduleServerSearch = function (immediate) {
+  if (NX.state.shadow.querySelector('.nx-chip.on')?.dataset.f === 'favorites') return;
   clearTimeout(NX._ssTimer);
   if (NX.state._searchComposing) { NX._ssTimer = null; return; }
   NX._ssTimer = setTimeout(() => { NX._ssTimer = null; NX.runServerSearch(); }, immediate ? 0 : 500);
