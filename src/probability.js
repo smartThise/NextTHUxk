@@ -174,7 +174,8 @@ NX.selectedProbMeta = function (course) {
   const priority = selected.priorityVolunteer === true;
   const flag = priority ? 'rx' : NX.typeCodeToFlag(selected.typeCode || course.typeCode);
   const zy = priority ? 0 : selected.zy || 3;
-  return NX.currentProbMeta(course, flag, zy);
+  const meta = NX.currentProbMeta(selected, flag, zy);
+  return meta.prob >= 0 || selected === course ? meta : NX.currentProbMeta(course, flag, zy);
 };
 
 NX.currentProbLine = function (course, flag, zy) {

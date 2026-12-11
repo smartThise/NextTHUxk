@@ -619,6 +619,8 @@ NX.applyVolunteer = function (courses, volData) {
 NX.fetchFormSubmit = async function (searchUrl, postFields) {
   const { state, fetchPage } = NX;
   const BASE = state.BASE;
+  const volunteerChange = postFields.m === 'changeZY';
+  let postStarted = false;
   try {
     // 1) GET 搜索页，提取 token
     const html = await fetchPage(searchUrl);
@@ -627,13 +629,17 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
 
     // 2) POST 表单数据
     postFields.token = tokenMatch[1];
+    postStarted = true;
     const resp = await fetch(BASE + '/xkBks.vxkBksXkbBs.do', {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(postFields),
     });
-    if (!resp.ok) return { ok: false, msg: 'HTTP ' + resp.status };
+    if (!resp.ok) return {
+      ok: false, msg: 'HTTP ' + resp.status,
+      ...(volunteerChange && resp.status >= 500 ? { unknown: true } : {}),
+    };
 
     // 3) 读响应 HTML，检测是否需要排队
     // 按响应头解码：教务默认 GBK，但 WebVPN/代理或维护页可能回 UTF-8。
@@ -643,23 +649,31 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
       return new TextDecoder(ct.includes('utf-8') || ct.includes('utf8') ? 'utf-8' : 'gbk').decode(buf);
     };
     const respText = await readText(resp);
-    if (respText.includes('accessDenied')) return { ok: false, msg: '操作被拒绝（会话失效）' };
+    if (volunteerChange ? NX.isXkDeadHtml(respText) : respText.includes('accessDenied')) {
+      return { ok: false, msg: '操作被拒绝（会话失效）' };
+    }
 
     // 教务结果提示优先于页面模板文案，避免把拒绝当成功，或被通用学分上限提示误伤。
     const notice = /\bshowMsg\s*\(\s*(?:"([^"\r\n]{1,500})"|'([^'\r\n]{1,500})')\s*\)/i.exec(respText);
     const showMsg = (notice?.[1] ?? notice?.[2] ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ').trim();
     const alertMsg = (respText.match(/alert\(["']([^"']{2,160})["']/) || [])[1];
+    const REJECT_RE = /时间冲突|上课时间冲突|先修|不符合|不允许|无法选课|选课失败|提交失败|余量不足|课余量不足|人数已满|已选满|请先|验证码|超出|达不到|不满足|存在冲突|已选过|重复选课|操作被拒绝|被拒绝|失败|上限|已选课程学分/;
+    const failure = /未(?:能)?(?:选课|加入队列|修改志愿|调整志愿)?成功|不成功|没成功|失败|无法|不能|不允许|拒绝|令牌.{0,20}失效/;
+    if (volunteerChange) {
+      const message = showMsg || alertMsg || '';
+      const denied = failure.test(message) || REJECT_RE.test(message);
+      const accepted = /(?:修改|调整)志愿成功|志愿(?:修改|调整)成功|成功(?:修改|调整)志愿|^操作成功[。！!]?$/;
+      if (denied) return { ok: false, submitted: false, msg: message };
+      if (accepted.test(message)) return { ok: true, submitted: true, msg: message };
+      // 选课页面常驻的学分说明和删除提示无法说明志愿提交结果。
+      return { ok: false, submitted: false, unknown: true, msg: '教务未返回明确的志愿调整结果' };
+    }
     const resultText = showMsg || respText;
-    const failedNotice = showMsg && /未(?:能)?(?:选课|加入队列|修改志愿|调整志愿)?成功|不成功|没成功|失败|无法|不能|不允许|拒绝|令牌.{0,20}失效/.test(showMsg);
+    const failedNotice = showMsg && failure.test(showMsg);
     if (!failedNotice) {
       if (resultText.includes('加入队列成功')) return { ok: true, submitted: true, msg: '已加入候补队列' };
       if (resultText.includes('选课成功')) return { ok: true, submitted: true, msg: '选课成功' };
-      const volunteerSuccess = /(?:修改|调整)志愿成功|志愿(?:修改|调整)成功|成功(?:修改|调整)志愿|^操作成功[。！!]?$/;
-      if (postFields.m === 'changeZY' && volunteerSuccess.test(showMsg)) {
-        return { ok: true, submitted: true, msg: showMsg };
-      }
     }
-    const REJECT_RE = /时间冲突|上课时间冲突|先修|不符合|不允许|无法选课|选课失败|提交失败|余量不足|课余量不足|人数已满|已选满|请先|验证码|超出|达不到|不满足|存在冲突|已选过|重复选课|操作被拒绝|被拒绝|失败|上限|已选课程学分/;
     if (failedNotice || REJECT_RE.test(resultText)) {
       const plain = resultText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       const snippet = (plain.match(/[^ ]{0,20}(?:冲突|先修|不符合|不允许|无法|失败|不足|已满|超出|请先|验证码|拒绝)[^ ]{0,30}/) || [])[0];
@@ -701,7 +715,7 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
     };
   } catch (e) {
     console.error('[NextTHUxk] fetchFormSubmit ERROR:', e);
-    return { ok: false, msg: e.message };
+    return { ok: false, msg: e.message, ...(volunteerChange && postStarted ? { unknown: true } : {}) };
   }
 };
 
@@ -1110,12 +1124,20 @@ NX.changeVolunteer = async function (code, seq, targetZy) {
     m: 'changeZY', p_xnxq: SEM, tokenPriFlag: 'yx', page: '',
     tk: '', jhzy_kch: code, jhzy_kxh: seq, jhzy_zy: String(targetZy),
   });
-  if (!res.submitted) return { ok: false, msg: res.msg || '志愿调整提交失败' };
-  await new Promise(r => setTimeout(r, 1000));
-  return { ok: true, msg: '志愿已调整为第' + targetZy + '志愿' };
+  if (!res.submitted && !res.unknown) return { ok: false, msg: res.msg || '志愿调整提交失败' };
+  let observed = 0;
+  const confirmed = await NX.pollUntil(async () => {
+    if (state.SEM !== SEM) return false;
+    const selected = await NX.fetchSelectedCourses({ authoritativeOnly: true });
+    const row = selected.find(c => c.code === code && NX.normSeq(c.seq) === NX.normSeq(seq));
+    if (row?.zy > 0) observed = Number(row.zy);
+    return observed === Number(targetZy);
+  }, 500, 3);
+  if (confirmed) return { ok: true, msg: '志愿已调整为第' + targetZy + '志愿' };
+  return { ok: false, msg: observed ? '志愿调整未确认，教务当前显示第' + observed + '志愿' : '暂未读到教务志愿结果，请刷新已选课程核对' };
 };
 
-NX.fetchSelectedCourses = async function () {
+NX.fetchSelectedCourses = async function ({ authoritativeOnly = false } = {}) {
   const { state, fetchPage } = NX;
   if (!state.isZhjwxk) return [];
   const { SEM, BASE } = state;
@@ -1144,10 +1166,11 @@ NX.fetchSelectedCourses = async function () {
       const cell = i => (tds[i]?.textContent || '').trim().replace(/\s+/g, ' ');
       const zyInfo = zyMap[code + '_' + seq] || {};
       const cell2 = cell(2) || '';
-      const zyFromCell = cell2.match(/第([一二三])志愿/);
+      const zyFromCell = cell2.match(/第\s*([一二三123])\s*志愿/);
+      const cellZy = zyFromCell ? ({ '一': 1, '二': 2, '三': 3 }[zyFromCell[1]] || Number(zyFromCell[1])) : 0;
       const isSportsCourse = !cell(1) && zyFromCell;
       const priorityVolunteer = cell2.includes('优先志愿') && (cell(1) === '任选' || zyInfo.typeCode === '007');
-      const zyNum = priorityVolunteer ? 0 : zyInfo.zy || (zyFromCell ? ({ '一': 1, '二': 2, '三': 3 }[zyFromCell[1]]) : 0);
+      const zyNum = priorityVolunteer ? 0 : (cellZy || zyInfo.zy || 0);
       const typeLabel = isSportsCourse ? '体育' : (cell(1) || zyInfo.typeLabel || '');
       // 2026-2027-1 起已选表列序变更（OneTHU 样本实证）：课号独立成列 →
       // cell(3)=课号、cell(4)=课名。自适应取第一个非纯数字候选格，新旧列序
@@ -1159,10 +1182,12 @@ NX.fetchSelectedCourses = async function () {
         typeLabel,
         zy: zyNum,
         priorityVolunteer,
-        typeCode: priorityVolunteer ? '007' : isSportsCourse ? 'ty' : (zyInfo.typeCode || ''),
+        typeCode: priorityVolunteer ? '007' : isSportsCourse ? 'ty'
+          : (zyInfo.typeCode || ({ '必修': '006', '限选': '008', '任选': '007', '体育': 'ty' })[typeLabel] || ''),
       });
     });
     console.log(NX.TAG, 'selected courses:', selected.length);
+    if (authoritativeOnly) return selected;
     if (!selected.length) {
       // 兜底（v1.4.9）：已选查询页拿不到行（选课阶段切换/页面变更/WebVPN）时，
       // 改用一级课表重建已选清单（code+seq+类型全集，志愿号走 zyCache/手填）
@@ -1174,6 +1199,7 @@ NX.fetchSelectedCourses = async function () {
     return await NX.overrideFromWholeTT(selected);
   } catch (e) {
     console.warn(NX.TAG, 'fetch selected:', e);
+    if (authoritativeOnly) return [];
     try { return await NX.overrideFromWholeTT(await NX.fallbackSelectedFromLevelTable()); } catch (e2) { return []; }
   }
 };
@@ -2225,6 +2251,7 @@ NX.mergeServerRows = function (rows) {
             NX.applyVolunteer(targets, state.volMap);
             NX.filterCourses();
             try { NX.renderStageCart(); } catch (e) {}   // 暂存条概率跟志愿数据一起到（一会有一会没的根因）
+            NX.renderPreviewTT(NX.getPreviewCourses(), state.$('nextthuxk-preview-info')?.textContent || '当前已选');
           } catch (e) {
             console.warn(NX.TAG, 'volunteer 按需补拉失败:', newDepts.join(','), e);
           }

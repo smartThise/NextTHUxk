@@ -552,7 +552,7 @@ NX.launch = async function launch() {
             },
           });
           state.volMap = Object.assign({}, state.volMap, vol);
-          NX.applyVolunteer(pool, vol);
+          NX.applyVolunteer(pool, state.volMap);
           // 已选课缺行自愈：院系页缺行/错页（070 分院视图缺行等）导致 volMap
           // 仍缺的已选课，逐课号 p_kch 定向补拉（fetchVolCourse，每课 1-2 请求）；
           // 每课号每会话只试一次——正常情况零请求，绝不整库硬爬

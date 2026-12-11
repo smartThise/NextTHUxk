@@ -71,19 +71,49 @@ test('confirmed optional priority uses the same calculation in the card and sele
   assert.match(target.innerHTML, /nx-pv-block-status">50%/);
 });
 
+test('refreshing after an adjustment retains stats for sections omitted from the new response', async () => {
+  const { NX, target } = load();
+  const a = { ...course('A', '一', '0,0,100'), selected: true };
+  const b = { ...course('B', '二', '0,0,160'), selected: true };
+  const searchRow = { ...b };
+  const state = NX.state;
+  state.allCourses = [a, b];
+  state._searchRows = [searchRow];
+  state.volMap = { B_1: { code: 'B', seq: '1', capacity: 100, volRequired: '0,0,160' } };
+  NX.store = { get: async () => false, set: async () => {} };
+  NX.fetchSelectedCourses = async ({ authoritativeOnly }) => {
+    assert.equal(authoritativeOnly, true);
+    return [{ ...a, seq: '1', zy: 2 }];
+  };
+  NX.fetchLevelTable = async () => ({});
+  NX.fetchCandidateCourses = async () => [];
+  NX.syncStageWithWholeTT = async () => {};
+  NX.fetchQueueData = async () => ({ phase: false, map: {} });
+  NX.fetchVolunteer = async () => ({ A_1: { code: 'A', seq: '1', capacity: 100, volRequired: '0,125,0' } });
+  NX.filterCourses = () => {};
+  await NX.refreshSelected({ authoritativeOnly: true, preservePreview: true });
+  assert.equal(a.zy, 2);
+  assert.equal(b.selected, true);
+  assert.equal(searchRow.volRequired, '0,0,160');
+  assert.match(target.innerHTML, /data-code="B".*?nx-pv-block-status">63%/);
+  assert.equal(NX.selectedProbMeta({ ...b, volRequired: '' }).percentLabel, '63%');
+});
+
 test('only the official priority label marks an optional selection as priority', async () => {
   const makeRow = (code, preference) => ({
     querySelector: () => ({ getAttribute: () => 'fixture;' + code + ';1;' }),
     querySelectorAll: () => ['', '任选', preference, code, '示例课程', '1', '1-1(全周)', '教师', '3']
       .map(textContent => ({ textContent })),
   });
-  const rows = [makeRow('40000100', '优先志愿'), makeRow('40000200', '')];
+  const rows = [makeRow('40000100', '优先志愿'), makeRow('40000200', '第2志愿')];
   const { NX } = load(rows);
   NX.state.isZhjwxk = true;
-  NX.fetchPage = async () => '';
+  NX.fetchPage = async () => '<script>const grid = [["40000200,1","3","007","否",""]];</script>';
   NX.overrideFromWholeTT = async selected => selected;
   const selected = await NX.fetchSelectedCourses();
   assert.equal(selected[0].priorityVolunteer, true);
   assert.equal(selected[0].typeCode, '007');
   assert.equal(selected[1].priorityVolunteer, false);
+  assert.equal(selected[1].zy, 2);
+  assert.equal(selected[1].typeCode, '007');
 });

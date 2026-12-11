@@ -268,3 +268,46 @@ test('changeVolunteer surfaces the server rejection reason', async () => {
   assert.equal(res.ok, false);
   assert.match(res.msg, /超出必修课第一志愿选课门数限制/);
 });
+
+test('an ordinary form response verifies the exact updated section without submitting twice', async () => {
+  const template = business + '<p>您的选课学分上限为：26</p><script>alert("选中表示删除，小心哟！");</script>';
+  let posts = 0;
+  let reads = 0;
+  const { NX } = load(async (url, options) => {
+    if (options?.method !== 'POST') return response(business);
+    posts++;
+    assert.equal(options.body.get('m'), 'changeZY');
+    assert.equal(options.body.get('jhzy_zy'), '2');
+    return response(template);
+  });
+  NX.pollUntil = async (read, _delay, attempts) => {
+    for (let i = 0; i < attempts; i++) if (await read()) return true;
+    return false;
+  };
+  NX.fetchSelectedCourses = async ({ authoritativeOnly }) => {
+    assert.equal(authoritativeOnly, true);
+    reads++;
+    return [{ code: '10431295', seq: '2', zy: 2 }, { code: '10431295', seq: '1', zy: reads === 1 ? 3 : 2 }];
+  };
+  const result = await NX.changeVolunteer('10431295', '01', 2);
+  assert.equal(result.ok, true);
+  assert.equal(reads, 2);
+  assert.equal(posts, 1);
+});
+
+test('a success notice with an unchanged selected record stays unconfirmed', async () => {
+  const { NX } = load(async (url, options) => response(options?.method === 'POST' ? business + '<script>showMsg("修改志愿成功");</script>' : business));
+  NX.pollUntil = check => check();
+  NX.fetchSelectedCourses = async () => [{ code: '10431295', seq: '1', zy: 3 }];
+  const result = await NX.changeVolunteer('10431295', '1', 2);
+  assert.equal(result.ok, false);
+  assert.match(result.msg, /教务当前显示第3志愿/);
+});
+
+test('an interrupted adjustment can be confirmed by a read without resubmission', async () => {
+  const { NX } = load(async (url, options) => options?.method === 'POST' ? response('fixture upstream timeout', 502) : response(business));
+  NX.pollUntil = check => check();
+  NX.fetchSelectedCourses = async () => [{ code: '10431295', seq: '1', zy: 2 }];
+  const result = await NX.changeVolunteer('10431295', '1', 2);
+  assert.equal(result.ok, true);
+});

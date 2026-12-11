@@ -490,7 +490,7 @@ NX.resolveCourseZy = async function (courses, selMap, zyCache) {
   let selectedChanged = false;
   for (const c of courses) {
     const key = c.code + '_' + (c.seq || '0');
-    const s = selMap[key];
+    const s = selMap[key] || selMap[c.code + '_' + NX.normSeq(c.seq)];
     if (c.selected !== !!s) selectedChanged = true;
     c.selected = !!s;
     c.priorityVolunteer = s?.priorityVolunteer === true;
@@ -541,21 +541,26 @@ NX.resolveCourseZy = async function (courses, selMap, zyCache) {
   return cacheUpdated;
 };
 
-NX.refreshSelected = async function ({ preservePreview = false } = {}) {
+NX.refreshSelected = async function ({ preservePreview = false, authoritativeOnly = false } = {}) {
   const { state, store, fetchSelectedCourses, fetchCandidateCourses, resolveCourseZy, filterCourses, renderPreviewTT } = NX;
   const { allCourses } = state;
   // 选退课/退队后整体课表必变，弃缓存重拉正源（#46）
-  if (NX.invalidateWholeTT) NX.invalidateWholeTT();
-  // 重新获取已选课程
-  const selected = await fetchSelectedCourses();
-  const selMap = {};
-  selected.forEach(s => { selMap[s.code + '_' + s.seq] = s; });
-  // 类型源失效重拉（学期内教务可能调整类型标记；1 请求）
-  if (NX.fetchLevelTable) state.levelMap = await NX.fetchLevelTable().catch(() => state.levelMap || {});
-  NX.applyLevelMap(allCourses);
-  const zyCache = (await store.get('zyCache')) || {};
-  const cacheUpdated = await resolveCourseZy(allCourses, selMap, zyCache);
-  if (cacheUpdated) await store.set('zyCache', zyCache);
+  if (!authoritativeOnly && NX.invalidateWholeTT) NX.invalidateWholeTT();
+  const selected = await fetchSelectedCourses({ authoritativeOnly });
+  // 调志愿不会移除课程。若只读到空页（会话或网络错误），沿用上次已选数据。
+  if (!authoritativeOnly || selected.length) {
+    const selMap = {};
+    if (authoritativeOnly) {
+      allCourses.filter(c => c.selected).forEach(c => { selMap[c.code + '_' + NX.normSeq(c.seq)] = c; });
+    }
+    selected.forEach(s => { selMap[s.code + '_' + NX.normSeq(s.seq)] = s; });
+    // 类型源失效重拉（学期内教务可能调整类型标记；1 请求）
+    if (NX.fetchLevelTable) state.levelMap = await NX.fetchLevelTable().catch(() => state.levelMap || {});
+    NX.applyLevelMap(allCourses);
+    const zyCache = (await store.get('zyCache')) || {};
+    const cacheUpdated = await resolveCourseZy(allCourses, selMap, zyCache);
+    if (cacheUpdated) await store.set('zyCache', zyCache);
+  }
   // 重新获取候补队列（排队选课后状态会变化）
   try {
     state.candidateCourses = await fetchCandidateCourses();
@@ -579,8 +584,8 @@ NX.refreshSelected = async function ({ preservePreview = false } = {}) {
       });
     } else {
       const vol = await NX.fetchVolunteer(allCourses, { force: true });   // 提交后志愿统计必变，重拉
-      NX.state.volMap = Object.assign({}, NX.state.volMap, vol);
-      NX.applyVolunteer(allCourses, vol);
+      state.volMap = Object.assign({}, state.volMap, vol);
+      NX.applyVolunteer(allCourses.concat(state._searchRows || []), state.volMap);
     }
   } catch (e) { /* 保持现有余量数据 */ }
   filterCourses();
@@ -995,6 +1000,7 @@ NX.handleVolunteerAdjustment = async function (button) {
   if (button.disabled || state._adjustingVolunteer) return;
   const { code, seq, currentZy, targetZy } = button.dataset;
   const course = getCourse(code, seq);
+  const semester = state.SEM;
   const target = Number(targetZy);
   if (Number(course?.zy) !== Number(currentZy) || !canAdjustZy(code, seq, target)) {
     showXkResult({ ok: false, msg: '当前无法调整到该志愿，请查看最新的已选状态和名额' });
@@ -1008,7 +1014,9 @@ NX.handleVolunteerAdjustment = async function (button) {
     showXkResult({ ok: false, msg: err.message });
   } finally {
     // 提交异常时也回读教务，避免另一个视图继续使用旧志愿。
-    try { await refreshSelected({ preservePreview: true }); }
+    try {
+      if (state.SEM === semester) await refreshSelected({ preservePreview: true, authoritativeOnly: true });
+    }
     catch (err) { console.warn(NX.TAG, 'refresh after volunteer change:', err); }
     finally { state._adjustingVolunteer = false; button.disabled = false; }
   }
