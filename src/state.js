@@ -563,6 +563,7 @@ NX.resolveCourseZy = async function (courses, selMap, zyCache) {
     if (c.selected !== !!s) selectedChanged = true;
     c.selected = !!s;
     c.priorityVolunteer = s?.priorityVolunteer === true;
+    c.withdrawLocked = s?.withdrawLocked === true;
     if (s) {
       if (s.zy > 0 || c.priorityVolunteer) {
         c.zy = s.zy; c.typeCode = s.typeCode; c.typeLabel = s.typeLabel;
@@ -908,8 +909,10 @@ NX.diffDraftCourses = function (current, cand, draftCourses) {
   const draftByKey = new Map((draftCourses || []).map(c => [keyOf(c), c]));
   const curByKey = new Map((current || []).map(c => [keyOf(c), c]));
   const candKeys = new Set((cand || []).map(keyOf));
-  const toDropSel = (current || []).filter(c => !draftByKey.has(keyOf(c)));
-  const dropSelKeys = new Set(toDropSel.map(keyOf));
+  const absentSelected = (current || []).filter(c => !draftByKey.has(keyOf(c)));
+  const toDropSel = absentSelected.filter(c => !c.withdrawLocked);
+  const lockedSelected = absentSelected.filter(c => c.withdrawLocked);
+  const dropSelKeys = new Set(absentSelected.map(keyOf));
   const toDropQueue = (cand || []).filter(c => !draftByKey.has(keyOf(c)) && !dropSelKeys.has(keyOf(c)));
   const toAdjustSel = [];
   const toSubmit = [];
@@ -924,7 +927,7 @@ NX.diffDraftCourses = function (current, cand, draftCourses) {
     if (candKeys.has(k)) return;   // 候补志愿差异本轮不处理
     toSubmit.push(d);
   });
-  return { toDropSel, toDropQueue, toAdjustSel, toSubmit };
+  return { toDropSel, toDropQueue, toAdjustSel, toSubmit, lockedSelected };
 };
 
 NX.promoteDraft = async function (draft) {
@@ -939,13 +942,15 @@ NX.promoteDraft = async function (draft) {
     state.candidateCourses = cand;   // dropCourse 靠此列表路由退队(dlDelete)/退选(deleteYxk)路径
     // 差量比对（课号+课序号，前导零归一）：相同保留不动，多余已选退选、多余候补退队，
     // 已选课志愿不同走 changeVolunteer，缺失草稿课才选入。候补志愿差异本轮不处理。
-    const { toDropSel, toDropQueue, toAdjustSel, toSubmit } = NX.diffDraftCourses(current, cand, draft.courses);
+    const { toDropSel, toDropQueue, toAdjustSel, toSubmit, lockedSelected } = NX.diffDraftCourses(current, cand, draft.courses);
     const keyOf = c => c.code + '_' + NX.normSeq(c.seq || '0');
     const draftKeys = new Set(draft.courses.map(keyOf));
     const merged = current.concat(cand);
     if (!toDropSel.length && !toDropQueue.length && !toAdjustSel.length && !toSubmit.length) {
       await refreshSelected();
-      showXkResult({ ok: true, msg: '草稿「' + draft.name + '」与当前课表一致，无需提交' });
+      showXkResult({ ok: true, msg: lockedSelected.length
+        ? '保留 ' + lockedSelected.length + ' 门不可退选课程，无需提交'
+        : '草稿「' + draft.name + '」与当前课表一致，无需提交' });
       return;
     }
     const nameOf = c => (c.name || c.code) + ' (' + c.code + '_' + (c.seq || '0') + ')';
@@ -953,6 +958,7 @@ NX.promoteDraft = async function (draft) {
     const adjustKeys = new Set(toAdjustSel.map(it => keyOf(it.current)));
     const keptCount = new Set(merged.filter(c => draftKeys.has(keyOf(c)) && !adjustKeys.has(keyOf(c))).map(keyOf)).size;
     const lines = ['草稿「' + draft.name + '」与当前选课状态比对：', '· 保留（已选/候补已有）' + keptCount + ' 门'];
+    if (lockedSelected.length) lines.push(...section('不可退选，将保留', lockedSelected));
     if (toDropSel.length) lines.push(...section('将退选', toDropSel));
     if (toDropQueue.length) lines.push(...section('将退出候补', toDropQueue));
     if (toAdjustSel.length) {
@@ -1099,6 +1105,7 @@ NX.handlePreviewRemove = async function (code, seq) {
   const $ = state.$;
   if (previewMode === 'selected') {
     const c = allCourses.find(x => x.code === code && NX.normSeq(x.seq || '0') === NX.normSeq(seq));
+    if (c?.withdrawLocked) { showXkResult({ ok: false, msg: '教务标记该课不可退选' }); return; }
     const name = c?.name || code;
     // 课表块上的退选同样是真实退课：走玻璃警告弹窗（用户令）
     const go = await NX.confirmDrop(name, code + '_' + String(seq || '0'));

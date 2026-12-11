@@ -981,7 +981,7 @@ $('nextthuxk-check-update').onclick = async () => {
   if (!$('nextthuxk-update-banner') && !$('nextthuxk-danger-banner')) {
     const toast = document.createElement('div');
     toast.id = 'nextthuxk-update-banner';
-    toast.innerHTML = '<div class="nx-lg-banner"><span>当前已是最新版本 <b style="color:#137347">v' + NX.CUR_VER + '</b></span><button onclick="this.closest(\'#nextthuxk-update-banner\').remove()" style="background:none;border:none;color:inherit;cursor:pointer;font-size:15px;">✕</button></div>';
+    toast.innerHTML = '<div class="nx-lg-banner"><span>当前已是最新版本 <b style="color:var(--nx-green)">v' + NX.CUR_VER + '</b></span><button onclick="this.closest(\'#nextthuxk-update-banner\').remove()" style="background:none;border:none;color:inherit;cursor:pointer;font-size:15px;">✕</button></div>';
     $('nextthuxk-dashboard')?.prepend(toast);
   }
 };

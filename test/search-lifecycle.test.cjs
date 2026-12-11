@@ -347,3 +347,28 @@ test('review browsing skips pages until both count and score match', async () =>
   assert.deepEqual(requested, [1, 2, 3]);
   assert.deepEqual(shown, ['match']);
 });
+
+test('a rare review filter resumes manually after one bounded scan', async () => {
+  const { NX, element, query, filterCourses } = load();
+  const requested = [];
+  NX.serverSearch = async ({ page }) => {
+    requested.push(page);
+    return { rows: [{ code: String(page), seq: '1', _tbRef: { count: 1, avg: 5 } }], totalPages: 40, pageKind: 'ok' };
+  };
+  NX.tbState = { ready: true };
+  NX.filterCourses = filterCourses;
+  NX.renderListFooter = () => {};
+  NX.renderCourses = () => {};
+  element('nx-filter-review-count').value = '5';
+  element('nextthuxk-dashboard').classList.contains = () => true;
+  query('');
+  let scan;
+  const loadMore = NX.loadMoreReviewPages;
+  NX.loadMoreReviewPages = () => (scan = loadMore());
+  await NX.runServerSearch();
+  await scan;
+  assert.deepEqual(requested, [1, 2, 3, 4]);
+  assert.equal(NX.state._browseHasMore, true);
+  await NX.loadMoreReviewPages();
+  assert.deepEqual(requested, [1, 2, 3, 4, 5, 6, 7]);
+});

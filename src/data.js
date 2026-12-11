@@ -1094,6 +1094,10 @@ NX.submitCourse = async function (code, seq, zy, flag) {
 NX.dropCourse = async function (code, seq) {
   const { state, fetchFormSubmit, fetchSelectedCourses } = NX;
   const { SEM, BASE } = state;
+  const isSameSection = c => c.code === code && NX.normSeq(c.seq) === NX.normSeq(seq);
+  if (state.allCourses.some(c => c.selected && c.withdrawLocked && isSameSection(c))) {
+    return { ok: false, msg: '教务标记该课不可退选' };
+  }
   // 判断是候补课程还是已选课程
   const cand = state.candidateCourses || [];
   const isQueue = cand.some(c => c.code === code && NX.normSeq(c.seq) === NX.normSeq(seq));   // 归一：格式不齐时误路由退选 API
@@ -1167,11 +1171,13 @@ NX.fetchSelectedCourses = async function ({ authoritativeOnly = false } = {}) {
       const radio = row.querySelector('input[name="p_del_id"]');
       const val = radio?.getAttribute('value') || '';
       const parts = val.split(';');
-      const code = parts[1] || '';
-      const seq = parts[2] || '';
-      if (!code) return;
       const tds = row.querySelectorAll('td');
       const cell = i => (tds[i]?.textContent || '').trim().replace(/\s+/g, ' ');
+      const withdrawLocked = /^不可退(?:课|选)?$/.test(cell(0));
+      // 教务为不可退课程省略 p_del_id，当前表格仍提供独立课号、课序列。
+      const code = parts[1] || (withdrawLocked && /^\d{8}$/.test(cell(3)) ? cell(3) : '');
+      const seq = parts[2] || (withdrawLocked && /^\d+$/.test(cell(5)) ? cell(5) : '');
+      if (!code || !seq) return;
       const zyInfo = zyMap[code + '_' + seq] || {};
       const cell2 = cell(2) || '';
       const zyFromCell = cell2.match(/第\s*([一二三123])\s*志愿/);
@@ -1189,7 +1195,7 @@ NX.fetchSelectedCourses = async function ({ authoritativeOnly = false } = {}) {
         time: cell(6) || cell(3), credits: NX.creditsOf(code, parseFloat(cell(8) || cell(4)) || 0),
         typeLabel,
         zy: zyNum,
-        priorityVolunteer,
+        priorityVolunteer, withdrawLocked,
         typeCode: priorityVolunteer ? '007' : isSportsCourse ? 'ty'
           : (zyInfo.typeCode || ({ '必修': '006', '限选': '008', '任选': '007', '体育': 'ty' })[typeLabel] || ''),
       });

@@ -206,7 +206,8 @@ NX.courseCardHtml = function (c, ctx) {
     const inStage = stageSet.has(c.code + '_' + String(c.seq || '0'));
     leftControls = NX.volunteerControlsHtml(selected, selected.typeLabel || p.flagLabel) + probInline;
     rightControls = '<button class="nx-stage-btn nx-add-stage-sel" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-flag="' + sFlag + '" data-zy="' + (selected.zy || 3) + '"' + (inStage ? ' disabled' : '') + '>' + (inStage ? '已暂存' : '暂存') + '</button>' +
-      '<button class="nx-drop-btn" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '">退选</button>';
+      (selected.withdrawLocked ? '<button class="nx-stage-btn" disabled>不可退选</button>'
+        : '<button class="nx-drop-btn" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '">退选</button>');
   } else if (c.available) {
     const inStage = stageSet.has(c.code + '_' + String(c.seq || '0'));
     const aFlags = allowedFlags(defFlag);
@@ -627,7 +628,7 @@ NX.renderPreviewTT = function (courses, label) {
       }
     }
     const mk = ({ day, begin, end, slot, tag }) => ({
-      key: (c.code || 'm') + '_' + (c.seq || '0') + '_' + day + '_' + begin + '_' + end,
+      key: (c.manual ? 'manual_' + c.id : c.code + '_' + (c.seq || '0')) + '_' + day + '_' + begin + '_' + end,
       day, begin, end,
       courseName: c.name || '',
       label: lbl,
@@ -635,6 +636,7 @@ NX.renderPreviewTT = function (courses, label) {
       statusLabel,
       cand: isCand,
       manual: !!c.manual,
+      withdrawLocked: selectedView && c.withdrawLocked === true,
       isClock: !slot,
       id: c.id,
       code: c.code,
@@ -647,7 +649,8 @@ NX.renderPreviewTT = function (courses, label) {
     const ranges = NX.scheduleRanges(c);
     for (const range of ranges) raw.push(mk(range));
     if (!ranges.length) {
-      undet.push({ lbl, ci, code: c.code, seq: c.seq || '0', credits: c.credits || 0, zy: c.zy || 0, manual: !!c.manual, id: c.id });
+      undet.push({ lbl, ci, code: c.code, seq: c.seq || '0', credits: c.credits || 0, zy: c.zy || 0,
+        manual: !!c.manual, withdrawLocked: selectedView && c.withdrawLocked === true, id: c.id });
     }
     if (undet.some(u => !u.manual) && NX.backfillSelTimes && !NX._undetBfT) {
       NX._undetBfT = setTimeout(() => { NX._undetBfT = null; NX.backfillSelTimes().catch(e => console.warn(NX.TAG, '已选时间回填失败:', e)); }, 800);
@@ -736,7 +739,7 @@ NX.renderPreviewTT = function (courses, label) {
       + (b.cand ? ' is-cand' : '')
       + (b.manual ? ' nx-tt-manual is-manual' : ' nx-tt-jump')
       + (ln.lanes > 1 ? ' is-conflict' : '');
-    const titleAttr = b.label + '（' + hm(b.begin) + '–' + hm(b.end) + '） · ' + b.statusLabel;
+    const titleAttr = b.label + '（' + hm(b.begin) + '–' + hm(b.end) + '） · ' + b.statusLabel + (b.withdrawLocked ? ' · 不可退选' : '');
     const volunteer = b.manual ? '' : NX.volunteerControlsHtml(NX.getCourse(b.code, b.seq), '教务', true);
     return '<div class="' + cls + '" style="top:' + top + 'px;height:' + hgt + 'px;left:calc(' + leftPct.toFixed(4) + '% + 2px);width:calc(' + widthPct.toFixed(4) + '% - 4px);"' +
       (b.tone ? ' data-tone="' + b.tone + '"' : '') +
@@ -746,7 +749,7 @@ NX.renderPreviewTT = function (courses, label) {
       (!b.manual ? '<div class="nx-pv-block-status">' + esc(b.statusLabel) + '</div>' : '') +
       (!compact && subText ? '<div class="nx-pv-block-sub">' + esc(subText) + '</div>' : '') +
       volunteer +
-      '<span class="nx-tta-x" title="移除">✕</span></div>';
+      (b.withdrawLocked ? '' : '<span class="nx-tta-x" title="移除">✕</span>') + '</div>';
   }).join('');
 
   let h = '<div class="nx-pv-board">' +
@@ -761,8 +764,10 @@ NX.renderPreviewTT = function (courses, label) {
       '<span class="nx-pv-strip-lbl">时间未定（' + undet.length + ' 门）</span>' +
       '<button type="button" id="nx-undet-retry" class="nx-stage-btn" style="padding:2px 8px;font-size:10.5px">重试解析</button>' +
       (bfLine ? '<span style="font-size:11px;color:var(--nx-ink-soft)">' + esc(bfLine) + '</span>' : '') +
-      undet.map(u => '<span class="nx-pv-undet-row"><span class="nx-tt-undet" data-code="' + esc(u.code) + '" data-seq="' + esc(u.seq) + '" title="点击移除">' +
-        esc(u.lbl) + ' · ' + u.credits + '学分' + (u.zy ? ' · 第' + u.zy + '志愿' : '') + ' <i>✕</i></span>' +
+      undet.map(u => '<span class="nx-pv-undet-row"><span class="nx-tt-undet" data-code="' + esc(u.code) + '" data-seq="' + esc(u.seq) + '"' +
+        (u.withdrawLocked ? ' data-locked="true" title="不可退选">' : ' title="点击移除">') +
+        esc(u.lbl) + ' · ' + u.credits + '学分' + (u.zy ? ' · 第' + u.zy + '志愿' : '') +
+        (u.withdrawLocked ? ' · 不可退选' : ' <i>✕</i>') + '</span>' +
         (u.manual ? '' : NX.volunteerControlsHtml(NX.getCourse(u.code, u.seq))) + '</span>').join('') +
       '</div>';
   }
@@ -800,7 +805,7 @@ NX.renderPreviewTT = function (courses, label) {
     if (NX.backfillSelTimes) NX.backfillSelTimes().catch(e => console.warn(NX.TAG, '已选时间回填失败:', e));
   };
   el.querySelectorAll('.nx-tt-undet').forEach(chip => {
-    chip.onclick = () => handlePreviewRemove(chip.dataset.code, chip.dataset.seq);
+    if (!chip.dataset.locked) chip.onclick = () => handlePreviewRemove(chip.dataset.code, chip.dataset.seq);
   });
   el.querySelectorAll('.nx-manual-chip').forEach(chip => {
     chip.onclick = () => NX.removeManualEvent(chip.dataset.id);
@@ -1447,7 +1452,7 @@ NX.hasSearchCriteria = opts => !!(opts.kch || opts.kcm || opts.weekday || opts.s
 NX.isReviewBrowse = function () {
   const { $, shadow } = NX.state;
   return shadow.querySelector('.nx-chip.on')?.dataset.f === 'all'
-    && !!($('nx-filter-review-count').value || $('nx-filter-review-rating').value)
+    && !!($('nx-filter-review-count')?.value || $('nx-filter-review-rating')?.value)
     && !NX.hasSearchCriteria(NX.buildSearchOpts());
 };
 
@@ -1679,7 +1684,7 @@ NX.filterCourses = function () {
   if (reviewBrowse) state._reviewMatchCount = list.length;
   const filteredLocally = weekdays.days.length > 0 || Boolean(minReviews || rating);
   NX.renderListFooter({ localChip, searchMode, list, show, filteredLocally, reviewBrowse });
-  if (reviewBrowse && !list.length && state._browseHasMore && !state._searchError && !state._loadingAll && !state._ssBusy
+  if (reviewBrowse && state._reviewLastPage === 1 && !list.length && state._browseHasMore && !state._searchError && !state._loadingAll && !state._ssBusy
       && $('nextthuxk-dashboard').classList.contains('active')) {
     void NX.loadMoreReviewPages();
   }
@@ -1698,7 +1703,8 @@ NX.loadMoreReviewPages = async function () {
   const seen = new Set(state._searchRows.map(key));
   try {
     NX.filterCourses();
-    while (state._browseHasMore) {
+    const lastPage = state._reviewLastPage + 3;
+    while (state._browseHasMore && state._reviewLastPage < lastPage) {
       const page = state._reviewLastPage + 1;
       const res = await NX.serverSearch({ ...NX.buildSearchOpts(), page, signal: run.scope.signal, deadline: run.scope.deadline });
       NX.checkSearchRun(run);

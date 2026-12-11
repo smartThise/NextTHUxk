@@ -118,6 +118,33 @@ test('only the official priority label marks an optional selection as priority',
   assert.equal(selected[1].typeCode, '007');
 });
 
+test('a locked class without a withdrawal control stays selected and out of draft removals', async () => {
+  const lockedRow = (status, code) => ({
+    querySelector: () => null,
+    querySelectorAll: () => [status, '必修', '第三志愿', code, '示例课程', '0', '2-6(全周)', '教师', '2']
+      .map(textContent => ({ textContent })),
+  });
+  const { NX, target } = load([lockedRow('不可退', '10000001'), lockedRow('', '10000002')]);
+  NX.state.isZhjwxk = true;
+  NX.fetchPage = async () => '<div id="content_1"></div>';
+  const selected = await NX.fetchSelectedCourses({ authoritativeOnly: true });
+  assert.equal(selected.length, 1);
+  const [entry] = selected;
+  assert.equal(entry.seq, '0');
+  assert.equal(entry.zy, 3);
+  assert.equal(entry.withdrawLocked, true);
+  NX.state.allCourses = [{ ...entry, selected: true, volCapacity: 25, volRequired: '0,0,25' }];
+  NX.renderPreviewTT(NX.state.allCourses, '当前已选');
+  assert.match(target.innerHTML, /示例课程/);
+  assert.match(target.innerHTML, /100% · 不可退选/);
+  assert.doesNotMatch(target.innerHTML, /class="nx-tta-x"/);
+  const diff = NX.diffDraftCourses(selected, [], []);
+  assert.equal(diff.toDropSel.length, 0);
+  assert.equal(diff.lockedSelected[0], entry);
+  NX.fetchFormSubmit = () => { throw new Error('locked course must never be submitted'); };
+  assert.equal((await NX.dropCourse(entry.code, '00')).ok, false);
+});
+
 test('custom occupancy conflicts with overlapping courses on the same weekday', () => {
   const { NX } = load();
   const monday = course('A', '一', '');
