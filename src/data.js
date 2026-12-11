@@ -616,6 +616,47 @@ NX.applyVolunteer = function (courses, volData) {
 // ─── Course Selection/Drop API ────────────────────────────────
 
 // 通用：fetch GET 搜索页拿 token → fetch POST 表单 → 从响应 HTML 检测结果
+NX.courseActionReceipt = function (html, action) {
+  // 只接受脚本直接显示的操作回执。页面模板、说明文字也可能含有「成功」。
+  const notice = /<script\b[^>]*>\s*(?:(?:window|parent)\.)?(?:showMsg|alert)\(\s*(["'])([^"'\r\n]+)\1\s*\)/gi;
+  for (const match of html.matchAll(notice)) {
+    const msg = match[2].replace(/<br\s*\/?>/gi, '').trim().replace(/[。！!]+$/, '');
+    if (action === 'deleteYxk' || action === 'dlDelete') {
+      const success = action === 'deleteYxk' ? /^(?:该课程)?(?:退选|退课|删除|操作)成功$/ :
+        /^(?:退出候补队列|退出队列|退队|删除|操作)成功$/;
+      if (success.test(msg)) return action === 'deleteYxk' ? '退选成功' : '已退出候补队列';
+    } else if (/^save(?:BxKc|XxKc|RxKc|TyKc|BksKcDl)$/.test(action)) {
+      if (msg === '加入队列成功') return '已加入候补队列';
+      if (msg === '选课成功') return msg;
+    }
+  }
+  return '';
+};
+
+// 只有同一份教务表单中的对应记录确实消失，才把含糊的删除响应判为成功。
+NX.verifyRemoval = async function (url, beforeHtml, id) {
+  const parse = html => new DOMParser().parseFromString(html, 'text/html');
+  const [semester, code, seq] = id.split(';');
+  const matches = input => {
+    const [term, course, section] = input.value.split(';');
+    return term === semester && course === code && section != null && NX.normSeq(section) === NX.normSeq(seq);
+  };
+  const before = parse(beforeHtml);
+  const control = [...before.querySelectorAll('input[name="p_del_id"]')].find(matches);
+  const form = control?.form;
+  const method = form?.elements.namedItem('m')?.value;
+  const tableIndex = form ? [...form.querySelectorAll('table')].indexOf(control.closest('table')) : -1;
+  if (!method || tableIndex < 0) return false;
+  return NX.pollUntil(async () => {
+    const html = await NX.fetchPage(url, { cache: 'no-store' });
+    if (NX.isXkDeadHtml(html) || NX.parsePagerInfo(html).pages > 1) return false;
+    const fresh = [...parse(html).forms].find(f => f.elements.namedItem('m')?.value === method &&
+      f.getAttribute('action') === form.getAttribute('action') && f.elements.namedItem('token'));
+    if (!fresh?.querySelectorAll('table')[tableIndex]) return false;
+    return ![...fresh.querySelectorAll('input[name="p_del_id"]')].some(matches);
+  }, 500, 3);
+};
+
 NX.fetchFormSubmit = async function (searchUrl, postFields) {
   const { state, fetchPage } = NX;
   const BASE = state.BASE;
@@ -650,17 +691,20 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
     const showMsg = (notice?.[1] ?? notice?.[2] ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ').trim();
     const alertMsg = (respText.match(/alert\(["']([^"']{2,160})["']/) || [])[1];
     const resultText = showMsg || respText;
+    const removal = postFields.m === 'dlDelete' || postFields.m === 'deleteYxk';
     const failedNotice = showMsg && /未(?:能)?(?:选课|加入队列|修改志愿|调整志愿)?成功|不成功|没成功|失败|无法|不能|不允许|拒绝|令牌.{0,20}失效/.test(showMsg);
     if (!failedNotice) {
-      if (resultText.includes('加入队列成功')) return { ok: true, submitted: true, msg: '已加入候补队列' };
-      if (resultText.includes('选课成功')) return { ok: true, submitted: true, msg: '选课成功' };
+      const receipt = NX.courseActionReceipt(respText, postFields.m);
+      if (receipt) return { ok: true, submitted: true, confirmed: true, msg: receipt };
+      if (!removal && resultText.includes('加入队列成功')) return { ok: true, submitted: true, msg: '已加入候补队列' };
+      if (!removal && resultText.includes('选课成功')) return { ok: true, submitted: true, msg: '选课成功' };
       const volunteerSuccess = /(?:修改|调整)志愿成功|志愿(?:修改|调整)成功|成功(?:修改|调整)志愿|^操作成功[。！!]?$/;
       if (postFields.m === 'changeZY' && volunteerSuccess.test(showMsg)) {
         return { ok: true, submitted: true, msg: showMsg };
       }
     }
     const REJECT_RE = /时间冲突|上课时间冲突|先修|不符合|不允许|无法选课|选课失败|提交失败|余量不足|课余量不足|人数已满|已选满|请先|验证码|超出|达不到|不满足|存在冲突|已选过|重复选课|操作被拒绝|被拒绝|失败|上限|已选课程学分/;
-    if (failedNotice || REJECT_RE.test(resultText)) {
+    if (failedNotice || REJECT_RE.test(removal ? showMsg || alertMsg || '' : resultText)) {
       const plain = resultText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       const snippet = (plain.match(/[^ ]{0,20}(?:冲突|先修|不符合|不允许|无法|失败|不足|已满|超出|请先|验证码|拒绝)[^ ]{0,30}/) || [])[0];
       return { ok: false, submitted: false, msg: (showMsg || alertMsg || snippet || '选课被教务拒绝').trim().slice(0, 120) };
@@ -670,7 +714,7 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
     // 服务器返回 confirm("课程xxx 已满...是否排队？") → 需要再次 POST m=saveBksKcDl
     // 关键：第二次 POST 必须用响应页面里的新 token（第一次的 token 已被消耗）
     const isQueueConfirm = respText.includes('是否排队') && respText.includes('saveBksKcDl');
-    if (isQueueConfirm) {
+    if (!removal && isQueueConfirm) {
       await new Promise(r => setTimeout(r, 1500));
       // 从第一次 POST 响应中提取新 token（原 token 已被消耗）
       const newTokenMatch = respText.match(/name="token"\s+value="([^"]+)"/);
@@ -688,12 +732,20 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
       });
       if (!queueResp.ok) return { ok: false, msg: '排队提交 HTTP ' + queueResp.status };
       const qText = await readText(queueResp);
+      const receipt = NX.courseActionReceipt(qText, queueFields.m);
+      if (receipt) return { ok: true, submitted: true, confirmed: true, msg: receipt };
       if (qText.includes('加入队列成功')) return { ok: true, submitted: true, msg: '已加入候补队列' };
       if (qText.includes('选课成功')) return { ok: true, submitted: true, msg: '选课成功' };
       const qAlert = (qText.match(/alert\(["']([^"']{2,160})["']/) || [])[1];
       return { ok: false, unknown: true, msg: qAlert || '排队提交后响应无法识别' };
     }
 
+    if (removal) {
+      if (await NX.verifyRemoval(searchUrl, html, postFields.p_del_id)) {
+        return { ok: true, submitted: true, msg: postFields.m === 'dlDelete' ? '已退出候补队列' : '退选成功' };
+      }
+      return { ok: false, unknown: true, msg: '教务未确认删除结果，请核对已选或候补列表' };
+    }
     // 未知响应：不再假成功——标记 unknown 交调用方轮询确认（OneTHU xk-1.5.1）
     return {
       ok: false, submitted: false, unknown: true,
@@ -707,6 +759,7 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
 
 // 轮询等待：总时长 >= 原固定 sleep，提前满足提前返回（平均省 1s+，最坏不劣于原来）
 NX.pollUntil = async function (fn, delay, tries) {
+  if (await fn()) return true;
   for (let i = 0; i < tries; i++) {
     await new Promise(r => setTimeout(r, delay));
     if (await fn()) return true;
@@ -1048,17 +1101,7 @@ NX.submitCourse = async function (code, seq, zy, flag) {
   if (flag === 'rx') { fields.is_zyrxk = '1'; fields.p_rxklxm = ''; }
   if (flag === 'ty') { fields.rxTyType = ''; }
   const res = await fetchFormSubmit(searchUrl, fields);
-  if (!res.submitted) {
-    // 未知响应兜底（xk-1.5.1）：响应页可能是非标准成功文案——仍轮询已选/候补
-    // 确认后再下结论；确认未命中才把（含拒绝字典文案的）失败交还给用户。
-    if (!res.unknown) return res;
-    const hitSelUnknown = () => fetchSelectedCourses().then(sel =>
-      sel.some(s => s.code === code && NX.normSeq(s.seq) === NX.normSeq(seq)));
-    if (await NX.pollUntil(hitSelUnknown, 700, 3)) return { ok: true, msg: '选课成功' };
-    const candUnknown = await NX.fetchCandidateCourses();
-    if (candUnknown.some(s => s.code === code && NX.normSeq(s.seq) === NX.normSeq(seq))) return { ok: true, msg: '已加入候补队列' };
-    return { ok: false, msg: res.msg };
-  }
+  if (res.confirmed || (!res.submitted && !res.unknown)) return res;
   // 轮询验证：已选列表或候补队列中出现即视为成功（总等待 ≥ 原 2s 固定延时）
   const hitSel = () => fetchSelectedCourses().then(sel =>
     sel.some(s => s.code === code && NX.normSeq(s.seq) === NX.normSeq(seq)));
@@ -1066,11 +1109,11 @@ NX.submitCourse = async function (code, seq, zy, flag) {
   // 已满课提交后可能进入候补队列而非直接选上
   const cand = await NX.fetchCandidateCourses();
   const foundQueue = cand.some(s => s.code === code && NX.normSeq(s.seq) === NX.normSeq(seq));
-  return foundQueue ? { ok: true, msg: '已加入候补队列' } : { ok: false, msg: '选课未生效，请确认课程类型是否正确' };
+  return foundQueue ? { ok: true, msg: '已加入候补队列' } : { ok: false, msg: res.unknown ? res.msg : '选课未生效，请确认课程类型是否正确' };
 };
 
 NX.dropCourse = async function (code, seq) {
-  const { state, fetchFormSubmit, fetchSelectedCourses } = NX;
+  const { state, fetchFormSubmit } = NX;
   const { SEM, BASE } = state;
   // 判断是候补课程还是已选课程
   const cand = state.candidateCourses || [];
@@ -1078,28 +1121,18 @@ NX.dropCourse = async function (code, seq) {
   if (isQueue) {
     // 候补课程：m=dlDelete，从 dlSearchTab 页面拿 token
     const searchUrl = BASE + '/xkBks.vxkBksXkbBs.do?m=dlSearchTab&p_xnxq=' + SEM;
-    const res = await fetchFormSubmit(searchUrl, {
+    return fetchFormSubmit(searchUrl, {
       m: 'dlDelete', p_xnxq: SEM, page: '',
       'p_del_id': SEM + ';' + code + ';' + seq + ';',
     });
-    if (!res.submitted) return res;
-    const gone = () => NX.fetchCandidateCourses().then(newCand =>
-      !newCand.some(s => s.code === code && NX.normSeq(s.seq) === NX.normSeq(seq)));
-    if (await NX.pollUntil(gone, 500, 3)) return { ok: true, msg: '已退出候补队列' };
-    return { ok: false, msg: '退出队列未生效，请稍后重试' };
   }
   // 已选课程：m=deleteYxk
   const searchUrl = BASE + '/xkBks.vxkBksXkbBs.do?m=yxSearchTab&p_xnxq=' + SEM + '&tokenPriFlag=yx';
-  const res = await fetchFormSubmit(searchUrl, {
+  return fetchFormSubmit(searchUrl, {
     m: 'deleteYxk', p_xnxq: SEM, page: '',
     tokenPriFlag: 'yx', tk: '', jhzy_kch: '', jhzy_kxh: '', jhzy_zy: '',
     'p_del_id': SEM + ';' + code + ';' + seq + ';',
   });
-  if (!res.submitted) return res;
-  const gone = () => fetchSelectedCourses().then(sel =>
-    !sel.some(s => s.code === code && NX.normSeq(s.seq) === NX.normSeq(seq)));
-  if (await NX.pollUntil(gone, 500, 3)) return { ok: true, msg: '退选成功' };
-  return { ok: false, msg: '退选未生效，请稍后重试' };
 };
 
 NX.changeVolunteer = async function (code, seq, targetZy) {
@@ -1234,17 +1267,22 @@ NX.fetchCourseDetail = async function (teacherId, code) {
 // 逐门 kylSearch POST（p_kch 精确，1 课 1 请求，5 并发微错峰）→ 排队人数
 // selectBksDlCount 批 100（池内 keys，通常 1 个请求）。搜索结果的余量由
 // kkxxSearch 行自带（remaining/gradRemaining 列），不经此路。
-NX.fetchQueueData = async function (courses) {
+NX.fetchQueueData = async function (courses = [], { targeted = false } = {}) {
   const { state, fetchPage } = NX;
   if (!state.isZhjwxk) return { map: {}, phase: false };
   const { SEM, BASE } = state;
   try {
     const firstHtml = await fetchPage(BASE + '/xkBks.vxkBksXkbBs.do?m=xkqkSearch&p_xnxq=' + SEM);
     if (!firstHtml.includes('gridData') || firstHtml.includes('accessDenied')) return { map: {}, phase: false };
+    const narrow = targeted && state.isQueuePhase;
+    const pool = narrow ? courses : (targeted ? state.allCourses : courses).concat(state.stageCart || []);
+    const codes = [...new Set(pool.map(c => String(c.code || '').trim()).filter(Boolean))];
+    const wanted = narrow ? new Set(codes) : null;
     const gridRegex = /\[\s*"(\d+)"\s*,\s*"([^"]*?)"\s*,\s*"[^"]*?"\s*,\s*"(\d*)"\s*,\s*"(\d*)"\s*,\s*"[^"]*?"\s*,\s*"[^"]*?"\s*\]/g;
     const map = {};
     let gm;
     while ((gm = gridRegex.exec(firstHtml)) !== null) {
+      if (wanted && !wanted.has(gm[1])) continue;
       const key = gm[1] + '_' + (NX.normSeq ? NX.normSeq(gm[2]) : gm[2]);   // 段号归一（前导零）
       map[key] = { code: gm[1], seq: gm[2], qCapacity: parseInt(gm[3]) || 0, qRemaining: parseInt(gm[4]) || 0, qQueue: 0 };
     }
@@ -1255,8 +1293,6 @@ NX.fetchQueueData = async function (courses) {
       // 查询集并入暂存课（用户实锤「暂存区不显示当前课余量，要点跳转才能
       // 看到」：不在搜索池里的课就永远不进 kyl 查询集，余量徽章恒空）。
       // 草稿课号不并：草稿列表行已不显示课余量，预览课表走池行合成兜底。
-      const coursesAll = (courses || []).concat((state.stageCart || []));
-      const codes = [...new Set(coursesAll.map(c => String(c.code || '').trim()).filter(Boolean))];
       const kylPost = async (code, page) => {
         const body = new URLSearchParams({
           m: 'kylSearch', page: String(page), token,
@@ -1273,6 +1309,7 @@ NX.fetchQueueData = async function (courses) {
         let n = 0, pm;
         re.lastIndex = 0;
         while ((pm = re.exec(html)) !== null) {
+          if (wanted && !wanted.has(pm[1])) continue;
           const key = pm[1] + '_' + (NX.normSeq ? NX.normSeq(pm[2]) : pm[2]);
           if (!map[key]) { map[key] = { code: pm[1], seq: pm[2], qCapacity: parseInt(pm[3]) || 0, qRemaining: parseInt(pm[4]) || 0, qQueue: 0 }; n++; }
         }
