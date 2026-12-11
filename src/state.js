@@ -996,21 +996,43 @@ NX.handleVolunteerAdjustment = async function (button) {
   const { code, seq, currentZy, targetZy } = button.dataset;
   const course = getCourse(code, seq);
   const target = Number(targetZy);
-  if (Number(course?.zy) !== Number(currentZy) || !canAdjustZy(code, seq, target)) {
+  const fromZy = Number(currentZy);
+  if (Number(course?.zy) !== fromZy || !canAdjustZy(code, seq, target)) {
     showXkResult({ ok: false, msg: '当前无法调整到该志愿，请查看最新的已选状态和名额' });
     return;
   }
+  const normSeq = NX.normSeq(course.seq || seq || '0');
+  const flag = NX.zyTypeOf(course);
   state._adjustingVolunteer = true;
+  state._adjustingTarget = { code: course.code, seq: normSeq, targetZy: target, name: course.name || course.code, flag };
+  state._lastAdjusted = null;
+  if (state._lastAdjustedTimer) { clearTimeout(state._lastAdjustedTimer); state._lastAdjustedTimer = null; }
   button.disabled = true;
+  if (NX.renderVolunteerList) NX.renderVolunteerList();
+  let res = null;
   try {
-    showXkResult(await changeVolunteer(course.code, course.seq || '0', target));
+    res = await changeVolunteer(course.code, course.seq || '0', target);
+    showXkResult(res);
   } catch (err) {
     showXkResult({ ok: false, msg: err.message });
   } finally {
     // 提交异常时也回读教务，避免另一个视图继续使用旧志愿。
     try { await refreshSelected({ preservePreview: true }); }
     catch (err) { console.warn(NX.TAG, 'refresh after volunteer change:', err); }
-    finally { state._adjustingVolunteer = false; button.disabled = false; }
+    finally {
+      state._adjustingVolunteer = false;
+      state._adjustingTarget = null;
+      if (res?.ok) {
+        state._lastAdjusted = { code: course.code, seq: normSeq, fromZy, toZy: target, name: course.name || course.code, flag };
+        state._lastAdjustedTimer = setTimeout(() => {
+          state._lastAdjusted = null;
+          state._lastAdjustedTimer = null;
+          if (NX.renderVolunteerList) NX.renderVolunteerList();
+        }, 2800);
+      }
+      button.disabled = false;
+      if (NX.renderVolunteerList) NX.renderVolunteerList();
+    }
   }
 };
 

@@ -161,6 +161,7 @@ const HTML = `
         <div class="nx-rtabs-bar">
           <div class="nx-rtabs" id="nextthuxk-rtabs" role="tablist">
             <button type="button" class="nx-rtab active" data-rtab="preview" role="tab" aria-selected="true">课表预览</button>
+            <button type="button" class="nx-rtab" data-rtab="volunteer" role="tab" aria-controls="nx-volunteer-panel" aria-selected="false">志愿</button>
             <button type="button" class="nx-rtab" data-rtab="stage" role="tab" aria-selected="false">暂存箱<span class="nx-rtab-cnt" id="nx-stage-tab-cnt">0</span></button>
             <button type="button" class="nx-rtab" data-rtab="drafts" role="tab" aria-selected="false">草稿<span class="nx-rtab-cnt" id="nx-draft-tab-cnt">0</span></button>
             <button type="button" class="nx-rtab" data-rtab="ai" role="tab" aria-selected="false">AI 助手</button>
@@ -193,6 +194,17 @@ const HTML = `
               <div id="nextthuxk-preview-tt"><div class="nx-st">选课后自动生成预览</div></div>
             </div>
             <div class="nx-panel-card" id="nextthuxk-queue-sec" style="display:none"><div class="nx-sec-title">候选队列 <span id="nextthuxk-queue-count" class="nx-queue-cnt"></span></div><div id="nextthuxk-queue-list"></div></div>
+          </div>
+
+          <div class="nx-rtab-pane" id="nx-volunteer-panel" data-rtab-pane="volunteer" role="tabpanel" aria-label="志愿">
+            <div class="nx-panel-card">
+              <div class="nx-vol-head">
+                <div class="nx-sec-title" style="margin:0">已选志愿 <span class="nx-stage-sub" id="nx-volunteer-count"></span></div>
+                <span class="nx-vol-head-tip">绿点=可调 · 悬停「满」定位占位课</span>
+              </div>
+              <p class="nx-volunteer-hint" id="nx-volunteer-hint" role="status" aria-live="polite"></p>
+              <div id="nx-volunteer-list"></div>
+            </div>
           </div>
 
           <div class="nx-rtab-pane" data-rtab-pane="stage">
@@ -1073,7 +1085,7 @@ NX.switchRightTab = function (tab) {
     if (ch) ch.click();
     return;
   }
-  const valid = ['preview', 'stage', 'drafts', 'ai'].includes(tab) ? tab : 'preview';
+  const valid = ['preview', 'volunteer', 'stage', 'drafts', 'ai'].includes(tab) ? tab : 'preview';
   state.rightTab = valid;
   shadow.querySelectorAll('.nx-rtab').forEach(btn => {
     const on = btn.dataset.rtab === valid;
@@ -1083,6 +1095,7 @@ NX.switchRightTab = function (tab) {
   shadow.querySelectorAll('.nx-rtab-pane').forEach(pane => {
     pane.classList.toggle('active', pane.dataset.rtabPane === valid);
   });
+  if (valid === 'volunteer') NX.renderVolunteerList();
 };
 shadow.querySelectorAll('.nx-rtab').forEach(btn => {
   btn.onclick = () => NX.switchRightTab(btn.dataset.rtab);
