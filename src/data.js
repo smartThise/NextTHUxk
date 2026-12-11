@@ -1877,7 +1877,7 @@ NX.isXkDeadHtml = function (html) {
 
 NX._serverSearchReset = async function (signal) {
   const { state, fetchPage } = NX;
-  await fetchPage(state.BASE + '/xkBks.vxkBksJxjhBs.do?m=kkxxSearch&p_xnxq=' + encodeURIComponent(state.SEM), { signal });
+  await fetchPage(state.BASE + '/xkBks.vxkBksJxjhBs.do?m=kkxxSearch&p_xnxq=' + encodeURIComponent(state.SEM) + '&_t=' + Date.now(), { signal });
 };
 
 NX._serverSearchSessionKey = function (opts) {
