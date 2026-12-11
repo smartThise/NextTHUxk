@@ -89,3 +89,17 @@ test('priority selections are read-only and filled slots remain disabled', () =>
   assert.doesNotMatch(NX.volunteerControlsHtml(c), /data-target-zy=/);
   assert.equal(NX.canAdjustZy(c.code, c.seq, 3), false);
 });
+
+test('the probability matrix marks the current section preference and leaves unsubmitted choices unmarked', () => {
+  const NX = load();
+  NX.findPreviewConflicts = () => [];
+  const course = NX.state.allCourses[0];
+  const row = { ...course, seq: '1', available: true, typeCode: '007', zy: 2 };
+  const card = () => NX.courseCardHtml(row, { stageSet: new Set(), candMap: new Map() });
+  assert.match(card(), /title="当前 · 必修 · 第3志愿[^"]*" aria-current="true"/);
+  assert.equal((card().match(/aria-current="true"/g) || []).length, 1);
+  course.priorityVolunteer = true;
+  assert.match(card(), /任选优先志愿：<strong[^>]+aria-current="true"/);
+  course.selected = false;
+  assert.doesNotMatch(card(), /aria-current="true"|nx-pm-marker/);
+});
