@@ -1271,6 +1271,15 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.nx-pv-weekend-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--nx-ink-soft);
+  cursor: pointer;
+}
+.nx-pv-weekend-option input { margin: 0; accent-color: var(--nx-blue); }
 .nx-conflict-pill {
   display: inline-flex;
   align-items: center;

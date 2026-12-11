@@ -87,3 +87,18 @@ test('only the official priority label marks an optional selection as priority',
   assert.equal(selected[0].typeCode, '007');
   assert.equal(selected[1].priorityVolunteer, false);
 });
+
+test('weekday preview hides weekend columns and courses and restores both', () => {
+  const { NX, target } = load();
+  const toggle = { checked: true };
+  const lookup = NX.state.$;
+  NX.state.$ = id => id === 'nx-pv-hide-weekends' ? toggle : lookup(id);
+  NX.renderPreviewTT([course('F', '五', ''), course('S', '六', '')], '当前已选');
+  assert.equal(target.innerHTML.match(/class="nx-pv-day-cell/g).length, 5);
+  assert.match(target.innerHTML, /课程F/);
+  assert.doesNotMatch(target.innerHTML, /课程S|周六|周日/);
+  toggle.checked = false;
+  toggle.onchange();
+  assert.equal(target.innerHTML.match(/class="nx-pv-day-cell/g).length, 7);
+  assert.match(target.innerHTML, /课程S/);
+});
