@@ -636,21 +636,38 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
     if (!resp.ok) return { ok: false, msg: 'HTTP ' + resp.status };
 
     // 3) 读响应 HTML，检测是否需要排队
-    const buf = await resp.arrayBuffer();
-    const respText = new TextDecoder('gbk').decode(buf);
+    // 按响应头解码：教务默认 GBK，但 WebVPN/代理或维护页可能回 UTF-8。
+    const readText = async r => {
+      const buf = await r.arrayBuffer();
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      return new TextDecoder(ct.includes('utf-8') || ct.includes('utf8') ? 'utf-8' : 'gbk').decode(buf);
+    };
+    const respText = await readText(resp);
     if (respText.includes('accessDenied')) return { ok: false, msg: '操作被拒绝（会话失效）' };
     if (respText.includes('加入队列成功')) return { ok: true, submitted: true, msg: '已加入候补队列' };
     if (respText.includes('选课成功')) return { ok: true, submitted: true, msg: '选课成功' };
 
-    // 4.5) 业务拒绝字典（OneTHU 实证扩充，xk-1.5.1）：命中即明确失败并带出可读
-    // 文案——此前未知响应一律 ok:true 假成功（时间冲突/学分上限/先修不符等拒绝
-    // 页全中招，用户还以为选上了）。成功串已先行短路，此处只看剩余页。
+    // 4.5) 服务端提示（showMsg）优先：changeZY 成功页正文自带「您的选课学分
+    // 上限为…」模板，脚本注释里也有「调用因冲突失败」——直接拿整页跑拒绝
+    // 字典会把真正成功的志愿调整误报为失败（实测：点▲服务端已改成功，插件
+    // 却提示失败且不刷新）。先取服务端提示，明确成功立即短路；拒绝判定也
+    // 优先只看这条提示，避免模板文本/注释误伤。
+    const showMsg = ((respText.match(/showMsg\(\s*["']([^"']*)["']\s*\)/) || [])[1] || '')
+      .replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ').trim();
     const alertMsg = (respText.match(/alert\(["']([^"']{2,160})["']/) || [])[1];
+    if (showMsg && /成功/.test(showMsg) && !/未成功|不成功|没成功|未能成功|失败|无法|不能/.test(showMsg)) {
+      return { ok: true, submitted: true, msg: showMsg };
+    }
+    // 4.6) 业务拒绝字典（OneTHU 实证扩充，xk-1.5.1）：命中即明确失败并带出可读
+    // 文案——此前未知响应一律 ok:true 假成功（时间冲突/学分上限/先修不符等拒绝
+    // 页全中招，用户还以为选上了）。成功串已先行短路，此处只看服务端提示；
+    // 没有 showMsg 的旧页面才回退整页，尽量不误伤成功页模板。
+    const rejectText = showMsg || respText;
     const REJECT_RE = /时间冲突|上课时间冲突|先修|不符合|不允许|无法选课|选课失败|提交失败|余量不足|课余量不足|人数已满|已选满|请先|验证码|超出|达不到|不满足|存在冲突|已选过|重复选课|操作被拒绝|被拒绝|失败|上限|已选课程学分/;
-    if (REJECT_RE.test(respText)) {
-      const plain = respText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    if (REJECT_RE.test(rejectText)) {
+      const plain = rejectText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
       const snippet = (plain.match(/[^ ]{0,20}(?:冲突|先修|不符合|不允许|无法|失败|不足|已满|超出|请先|验证码|拒绝)[^ ]{0,30}/) || [])[0];
-      return { ok: false, msg: ((alertMsg || snippet || '选课被教务拒绝').trim()).slice(0, 120) };
+      return { ok: false, msg: ((showMsg || alertMsg || snippet || '选课被教务拒绝').trim()).slice(0, 120) };
     }
 
     // 4) 检测是否弹出"是否排队"的 confirm
@@ -674,8 +691,7 @@ NX.fetchFormSubmit = async function (searchUrl, postFields) {
         body: new URLSearchParams(queueFields),
       });
       if (!queueResp.ok) return { ok: false, msg: '排队提交 HTTP ' + queueResp.status };
-      const qBuf = await queueResp.arrayBuffer();
-      const qText = new TextDecoder('gbk').decode(qBuf);
+      const qText = await readText(queueResp);
       if (qText.includes('加入队列成功')) return { ok: true, submitted: true, msg: '已加入候补队列' };
       if (qText.includes('选课成功')) return { ok: true, submitted: true, msg: '选课成功' };
       const qAlert = (qText.match(/alert\(["']([^"']{2,160})["']/) || [])[1];
@@ -1098,7 +1114,7 @@ NX.changeVolunteer = async function (code, seq, targetZy) {
     m: 'changeZY', p_xnxq: SEM, tokenPriFlag: 'yx', page: '',
     tk: '', jhzy_kch: code, jhzy_kxh: seq, jhzy_zy: String(targetZy),
   });
-  if (!res.submitted) return { ok: false, msg: '志愿调整提交失败' };
+  if (!res.submitted) return { ok: false, msg: res.msg || '志愿调整提交失败' };
   await new Promise(r => setTimeout(r, 1000));
   return { ok: true, msg: '志愿已调整为第' + targetZy + '志愿' };
 };

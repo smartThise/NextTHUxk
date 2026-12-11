@@ -213,3 +213,57 @@ test('an authenticated empty selected-course table remains empty', async () => {
   NX.overrideFromWholeTT = async rows => rows;
   assert.equal((await NX.fetchSelectedCourses()).length, 0);
 });
+
+test('volunteer change success is not mistaken for rejection by page template text', async () => {
+  const successPage = business +
+    '<script>showMsg("该修改志愿成功");</script>' +
+    '<div>您的选课学分上限为：26（其中基础学分26，特批学分0）</div>' +
+    '<script>// 如果解析失败，处理错误</script>';
+  let posts = 0;
+  const { NX } = load(async (url, options) => {
+    if (options && options.method === 'POST') { posts++; return response(successPage); }
+    return response(business);
+  });
+  const res = await NX.fetchFormSubmit(NX.state.BASE + '/xkBks.vxkBksXkbBs.do?m=yxSearchTab', {
+    m: 'changeZY', p_xnxq: 'fixture', tokenPriFlag: 'yx', page: '',
+    tk: '', jhzy_kch: '10431295', jhzy_kxh: '0', jhzy_zy: '2',
+  });
+  assert.equal(posts, 1);
+  assert.equal(res.ok, true);
+  assert.equal(res.submitted, true);
+  assert.equal(res.msg, '该修改志愿成功');
+});
+
+test('volunteer change rejection reports the server message', async () => {
+  const rejectPage = business +
+    '<script>showMsg("选10431295 0时超出必修课第一志愿选课门数限制<br>");</script>' +
+    '<div>您的选课学分上限为：26</div>' +
+    '<script>alert("选中表示删除，小心哟！");</script>' +
+    '<script>// 调用因冲突失败</script>';
+  const { NX } = load(async (url, options) => options && options.method === 'POST' ? response(rejectPage) : response(business));
+  const res = await NX.fetchFormSubmit(NX.state.BASE + '/xkBks.vxkBksXkbBs.do?m=yxSearchTab', {
+    m: 'changeZY', p_xnxq: 'fixture', tokenPriFlag: 'yx', page: '',
+    tk: '', jhzy_kch: '10431295', jhzy_kxh: '0', jhzy_zy: '1',
+  });
+  assert.equal(res.ok, false);
+  assert.match(res.msg, /超出必修课第一志愿选课门数限制/);
+});
+
+test('an expired token page remains a failure instead of a false success', async () => {
+  const expiredPage = business + '<script>showMsg("令牌(token)失效，请尝试重新提交一遍。");</script>';
+  const { NX } = load(async (url, options) => options && options.method === 'POST' ? response(expiredPage) : response(business));
+  const res = await NX.fetchFormSubmit(NX.state.BASE + '/xkBks.vxkBksXkbBs.do?m=yxSearchTab', {
+    m: 'changeZY', p_xnxq: 'fixture', tokenPriFlag: 'yx', page: '',
+    tk: '', jhzy_kch: '10431295', jhzy_kxh: '0', jhzy_zy: '3',
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.submitted, false);
+});
+
+test('changeVolunteer surfaces the server rejection reason', async () => {
+  const rejectPage = business + '<script>showMsg("选10431295 0时超出必修课第一志愿选课门数限制");</script>';
+  const { NX } = load(async (url, options) => options && options.method === 'POST' ? response(rejectPage) : response(business));
+  const res = await NX.changeVolunteer('10431295', '0', 1);
+  assert.equal(res.ok, false);
+  assert.match(res.msg, /超出必修课第一志愿选课门数限制/);
+});

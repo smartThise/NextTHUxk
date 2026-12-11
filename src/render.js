@@ -495,8 +495,13 @@ NX.bindCardDelegation = function (el) {
       if (targetZy < 1) return;
       btn.disabled = true;
       changeVolunteer(btn.dataset.code, btn.dataset.seq, targetZy)
-        .then(res => { showXkResult(res); return res.ok ? refreshSelected() : null; })
-        .catch(err => showXkResult({ ok: false, msg: err.message }))
+        .then(res => { showXkResult(res); })
+        .catch(err => { showXkResult({ ok: false, msg: err.message }); })
+        // 成功/失败都回读一次：服务端可能已改而响应异常（token/模板文本误判），
+        // 界面必须回到真实志愿，不能停留在旧 ▲▼ 状态。
+        .then(() => refreshSelected().catch(err => {
+          console.warn(NX.TAG, 'refresh after volunteer change:', err);
+        }))
         .finally(() => { btn.disabled = false; });
     } else if (cls.contains('nx-add-stage')) {
       const actions = btn.closest('.nx-card-actions') || btn.parentElement;
