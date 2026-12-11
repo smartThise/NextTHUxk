@@ -117,7 +117,7 @@ NX.courseCardHtml = function (c, ctx) {
   // 冲突警示带
   const pConflicts = findPreviewConflicts(c);
   const conflictHtml = pConflicts.length
-    ? '<div class="nx-conflict-strip">冲突：' + pConflicts.slice(0, 3).map(cf => '<span class="nx-conflict-chip">' + esc(cf.day + cf.slot + ' ' + cf.name) + '</span>').join('') + '</div>'
+    ? '<div class="nx-conflict-strip">冲突：' + pConflicts.slice(0, 3).map(cf => '<span class="nx-conflict-chip">' + esc(cf.day + ' ' + cf.slot + ' ' + cf.name) + '</span>').join('') + '</div>'
     : '';
 
   // ③ 中部右栏：精炼容量条 + 志愿摘要 + 整齐 3×3 概率矩阵
@@ -596,8 +596,8 @@ NX.renderPreviewTT = function (courses, label) {
         statusLabel = p.percentLabel || p.label;
       }
     }
-    const mk = (day, begin, end, tag, isClock) => ({
-      key: (c.code || 'm') + '_' + (c.seq || '0') + '_' + tag + '_' + day,
+    const mk = ({ day, begin, end, slot, tag }) => ({
+      key: (c.code || 'm') + '_' + (c.seq || '0') + '_' + day + '_' + begin + '_' + end,
       day, begin, end,
       courseName: c.name || '',
       label: lbl,
@@ -605,7 +605,7 @@ NX.renderPreviewTT = function (courses, label) {
       statusLabel,
       cand: isCand,
       manual: !!c.manual,
-      isClock: !!isClock,
+      isClock: !slot,
       id: c.id,
       code: c.code,
       seq: c.seq || '0',
@@ -614,28 +614,9 @@ NX.renderPreviewTT = function (courses, label) {
       origin: NX.originOf(c.code),
       tag,
     });
-    let n = 0;
-    const _dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    const _slotNames = ['1-2节', '3-4节', '5-6节', '7-8节', '9-10节', '11-12节'];
-    parseTimeSlots(c.time).forEach(({ day, slot }) => {
-      const dNum = _dayNames.indexOf(day) + 1;
-      const sNum = _slotNames.indexOf(slot) + 1;
-      const r = NX.SLOT_RANGE[sNum - 1];
-      if (!dNum || !r) return;
-      raw.push(mk(dNum, r[0], r[1], '' + sNum, false));
-      n += 1;
-    });
-    if (!n && c.manual && c.begin && c.end && c.day && NX.pvToMin(c.begin) < NX.pvToMin(c.end)) {
-      raw.push(mk(c.day, NX.pvToMin(c.begin), NX.pvToMin(c.end), 'clock', true));
-      n += 1;
-    }
-    if (!n) {
-      NX.clockRangesOf(c.note || c.xkTextNote || '', c.time).forEach(cr2 => {
-        raw.push(Object.assign(mk(cr2.day, cr2.begin, cr2.end, 'c' + cr2.begin, true), { tag: cr2.tag }));
-        n += 1;
-      });
-    }
-    if (!n) {
+    const ranges = NX.scheduleRanges(c);
+    for (const range of ranges) raw.push(mk(range));
+    if (!ranges.length) {
       undet.push({ lbl, ci, code: c.code, seq: c.seq || '0', credits: c.credits || 0, zy: c.zy || 0, manual: !!c.manual, id: c.id });
     }
     if (undet.some(u => !u.manual) && NX.backfillSelTimes && !NX._undetBfT) {
@@ -692,7 +673,7 @@ NX.renderPreviewTT = function (courses, label) {
   A0 = Math.floor(A0 / 60) * 60;
   A1 = Math.ceil(A1 / 60) * 60;
   const H = Math.round((A1 - A0) * PX) + 8;
-  const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const hm = NX.formatClock;
   const todayIdx = (() => { const d = new Date().getDay(); return d === 0 ? 6 : d - 1; })();
   const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
   const dayCols = 7;
