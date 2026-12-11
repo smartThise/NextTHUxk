@@ -187,6 +187,7 @@ const HTML = `
                   <button class="nx-stage-btn" id="nextthuxk-preview-reset" style="display:none">返回当前已选</button>
                 </div>
                 <div class="nx-pv-bar-right">
+                  <label class="nx-pv-weekend-option"><input type="checkbox" id="nx-pv-hide-weekends">隐藏周末</label>
                   <button class="nx-stage-btn" id="nextthuxk-add-manual">＋ 添加占用</button>
                 </div>
               </div>
@@ -1089,6 +1090,11 @@ shadow.querySelectorAll('.nx-rtab').forEach(btn => {
 });
 
 // Preview mode segmented switch (当前已选 | 预览暂存 | 草稿)
+const hideWeekends = $('nx-pv-hide-weekends');
+try { hideWeekends.checked = localStorage.getItem('nextthuxk:hideWeekends') === 'true'; } catch (e) {}
+hideWeekends.addEventListener('change', () => {
+  try { localStorage.setItem('nextthuxk:hideWeekends', String(hideWeekends.checked)); } catch (e) {}
+});
 if ($('nx-pv-mode-selected')) {
   $('nx-pv-mode-selected').onclick = () => {
     renderPreviewTT(

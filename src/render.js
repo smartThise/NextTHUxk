@@ -530,6 +530,9 @@ NX.renderPreviewTT = function (courses, label) {
   const confPill = $('nx-pv-conflict-pill');
   const resetBtn = $('nextthuxk-preview-reset');
   if (!el) return;
+  const weekendOption = $('nx-pv-hide-weekends');
+  if (weekendOption) weekendOption.onchange = () => NX.renderPreviewTT(courses, label);
+  const hideWeekends = !!weekendOption?.checked;
   if (info) {
     info.textContent = label || '当前已选';
     info.style.display = (label && label.startsWith('草稿「')) ? 'inline-flex' : 'none';
@@ -658,7 +661,7 @@ NX.renderPreviewTT = function (courses, label) {
   if (confPill) {
     confPill.style.display = 'inline-flex';
     if (overlaps > 0) {
-      confPill.textContent = overlaps + ' 处时间冲突';
+      confPill.textContent = (hideWeekends ? '全周 ' : '') + overlaps + ' 处时间冲突';
       confPill.className = 'nx-conflict-pill is-err';
     } else {
       confPill.textContent = '无时间冲突';
@@ -666,17 +669,17 @@ NX.renderPreviewTT = function (courses, label) {
     }
   }
 
-  // OneTHU 7 列周课表（周一至周日 · 整点网格线）
+  const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'].slice(0, hideWeekends ? 5 : 7);
+  const dayCols = days.length;
+  const visibleBlocks = hideWeekends ? raw.filter(b => b.day <= dayCols) : raw;
   const PX = NX.PV_PX_PER_MIN;
   let A0 = NX.PV_AXIS_BEGIN, A1 = NX.PV_AXIS_END;
-  for (const b of raw) { A0 = Math.min(A0, b.begin); A1 = Math.max(A1, b.end); }
+  for (const b of visibleBlocks) { A0 = Math.min(A0, b.begin); A1 = Math.max(A1, b.end); }
   A0 = Math.floor(A0 / 60) * 60;
   A1 = Math.ceil(A1 / 60) * 60;
   const H = Math.round((A1 - A0) * PX) + 8;
   const hm = NX.formatClock;
   const todayIdx = (() => { const d = new Date().getDay(); return d === 0 ? 6 : d - 1; })();
-  const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-  const dayCols = 7;
 
   let gutterLabels = '';
   let hLines = '';
@@ -688,7 +691,7 @@ NX.renderPreviewTT = function (courses, label) {
   const dayHeaderCells = days.map((dn, i) => '<div class="nx-pv-day-cell' + (i === todayIdx ? ' is-today' : '') + '">' + dn + '</div>').join('');
   const colBgs = days.map((_, i) => '<div class="nx-pv-col' + (i === todayIdx ? ' is-today' : '') + '" style="left:' + ((i * 100) / dayCols).toFixed(4) + '%;width:' + (100 / dayCols).toFixed(4) + '%"></div>').join('');
 
-  const blocksHtml = raw.map(b => {
+  const blocksHtml = visibleBlocks.map(b => {
     const ln = lanesOf.get(b.key) || { lane: 0, lanes: 1 };
     const laneW = 100 / ln.lanes;
     const leftPct = (((b.day - 1) * 100) + ln.lane * laneW) / dayCols;
