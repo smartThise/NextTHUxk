@@ -3,6 +3,65 @@
 // ═══════════════════════════════════════════════════════════════
 var NX = NX || {};
 
+// 每个学期的每个教学班单独存储，多标签页收藏不同课程时互不覆盖。
+NX.favoriteKey = c => c.code + '_' + NX.normSeq(c.seq);
+const favoritePrefix = sem => NX.SP + 'favorite:' + sem + ':';
+NX.favoriteCourses = () => Array.from(NX.state.favorites.values(), c => NX.getCourse(c.code, c.seq) || c);
+
+let favoriteLoad;
+
+NX.loadFavorites = async function (sem) {
+  const { state } = NX;
+  state.favoritesSemester = '';
+  state.favorites.clear();
+  const load = favoriteLoad = { sem, changed: new Set() };
+  const local = NX.browser.storage.local, prefix = favoritePrefix(sem);
+  const keys = local.getKeys ? (await local.getKeys()).filter(k => k.startsWith(prefix)) : null;
+  const records = await local.get(keys);
+  if (favoriteLoad !== load || state.SEM !== sem) return;
+  for (const [key, course] of Object.entries(records)) {
+    if (key.startsWith(prefix) && !load.changed.has(key) && course?.code) state.favorites.set(NX.favoriteKey(course), course);
+  }
+  favoriteLoad = null;
+  state.favoritesSemester = sem;
+};
+
+NX.favoriteStorageChanged = function (changes, area) {
+  const { state } = NX;
+  if (area !== 'local' || !state.SEM) return;
+  const prefix = favoritePrefix(state.SEM);
+  let changed = false;
+  for (const [key, change] of Object.entries(changes)) {
+    if (!key.startsWith(prefix)) continue;
+    if (favoriteLoad?.sem === state.SEM) favoriteLoad.changed.add(key);
+    const id = key.slice(prefix.length);
+    if (change.newValue?.code) state.favorites.set(id, change.newValue);
+    else state.favorites.delete(id);
+    changed = true;
+  }
+  if (changed && state.$ && !favoriteLoad) NX.refreshFavoriteControls();
+};
+
+NX.setFavorite = async function (course, save) {
+  const { state } = NX;
+  const sem = state.SEM;
+  if (!sem || sem !== state.favoritesSemester) throw new Error('收藏尚未加载，请重新打开工作台');
+  const id = NX.favoriteKey(course), key = favoritePrefix(sem) + id;
+  const local = NX.browser.storage.local;
+  if (save) {
+    const snapshot = {};
+    for (const field of ['code', 'seq', 'name', 'teacher', 'teacherId', 'credits', 'department', 'attr',
+      'typeLabel', 'group', 'time', 'note', 'xkTextNote', 'courseFeature', 'tongshiGroup', 'grade']) {
+      if (course[field] != null) snapshot[field] = course[field];
+    }
+    await local.set({ [key]: snapshot });
+    if (state.SEM === sem) state.favorites.set(id, snapshot);
+  } else {
+    await local.remove(key);
+    if (state.SEM === sem) state.favorites.delete(id);
+  }
+};
+
 // ─── Timetable Parsing ────────────────────────────────────────
 
 NX.parseTimeSlots = function (timeStr) {

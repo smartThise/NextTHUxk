@@ -145,3 +145,27 @@ test('weekday preview hides weekend columns and courses and restores both', () =
   assert.equal(target.innerHTML.match(/class="nx-pv-day-cell/g).length, 7);
   assert.match(target.innerHTML, /课程S/);
 });
+
+test('saved favorites survive reload and stay scoped to a semester and section', async () => {
+  const { NX } = load();
+  const records = {};
+  NX.browser.storage = { local: {
+    getKeys: async () => Object.keys(records),
+    get: async keys => Object.fromEntries(keys.map(k => [k, records[k]])),
+    set: async patch => Object.assign(records, patch),
+    remove: async key => { delete records[key]; },
+  } };
+  const openSemester = sem => NX.loadFavorites(NX.state.SEM = sem);
+  const first = course('A', '一', '');
+  const second = { ...first, seq: '02' };
+  await openSemester('2026-2027-1');
+  await NX.setFavorite(second, true);
+  await openSemester('2026-2027-2');
+  assert.equal(NX.favoriteCourses().length, 0);
+  await openSemester('2026-2027-1');
+  assert.equal(NX.favoriteCourses()[0].seq, '02');
+  assert.equal(NX.state.favorites.has(NX.favoriteKey(first)), false);
+  await NX.setFavorite(second, false);
+  await openSemester('2026-2027-1');
+  assert.equal(NX.favoriteCourses().length, 0);
+});
