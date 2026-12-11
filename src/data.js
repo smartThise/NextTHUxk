@@ -49,6 +49,14 @@ NX.parseFullProgram = function (doc) {
   return out;
 };
 
+NX.tongshiGroupLabels = function (value) {
+  if (!value) return [];
+  const codes = value.match(/\bTS\d+\b/g) || [];
+  return Object.entries(NX.TONGSHI_GROUPS)
+    .filter(([code, label]) => codes.includes(code) || value.includes(label))
+    .map(([, label]) => label);
+};
+
 NX.parseCatalog = function (doc) {
   const out = [];
   // ── 表头列位自适应（用户实锤「特色筛不出 + 神秘 0 学分 + 体育漏判」三连：
@@ -80,7 +88,7 @@ NX.parseCatalog = function (doc) {
     note: hIdx(['说明', '备注']),
     feature: hIdx(['课程特色', '特色']),
     grade: hIdx(['年级']),
-    tongshi: hIdx(['通识']),
+    tongshi: hIdx(['通识课组', '通识课程组', '课组', '通识']),
   };
   // 固定列位（表头认不出时的旧版行为）
   const F = { department: 0, code: 1, seq: 2, name: 3, credits: 4, teacher: 5, capacity: 6, remaining: 7, gradCapacity: 8, gradRemaining: 9, time: 10, note: 11, feature: 12, grade: 13, tongshi: 18 };
@@ -2118,6 +2126,8 @@ NX.mergeServerRows = function (rows) {
       if (!ex.teacher && r.teacher) ex.teacher = r.teacher;
       if (!ex.credits && r.credits) ex.credits = r.credits;
       if (!ex.department && r.department) ex.department = r.department;
+      if (r.tongshiGroup) ex.tongshiGroup = r.tongshiGroup;
+      if (r.courseFeature) ex.courseFeature = r.courseFeature;
       if (!ex.xkTextNote && r.xkTextNote) ex.xkTextNote = r.xkTextNote;
       // 社区点评匹配转移（用户实锤「徽章显示评分、点详情却说没评价、链接跳
       // 搜索页」）：搜索行在 serverSearch 里已挂 _tbRef，合并进已有行时若不

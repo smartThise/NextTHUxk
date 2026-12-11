@@ -111,7 +111,10 @@ NX.courseCardHtml = function (c, ctx) {
   if (c.attr === '必修') factParts.push('<span class="nx-tag nx-tag-req">必修</span>');
   else if (c.attr === '限选') factParts.push('<span class="nx-tag nx-tag-ele">限选</span>');
   else if (c.attr === '任选') factParts.push('<span class="nx-tag nx-tag-opt">任选</span>');
-  const feat = (c.courseFeature || '').replace(/[;；,，]/g, ' ').trim();
+  const groups = NX.tongshiGroupLabels(c.tongshiGroup);
+  for (const group of groups) factParts.push('<span class="nx-tag nx-tag-feat">' + esc(group) + '</span>');
+  let feat = (c.courseFeature || '').replace(/[;；,，]/g, ' ').trim();
+  if (groups.length) feat = feat.split(/[、\s]+/).filter(f => f !== '通识选修课' && !groups.includes(f)).join(' ').trim();
   if (feat) factParts.push('<span class="nx-tag nx-tag-feat">' + esc(feat) + '</span>');
 
   // 冲突警示带
@@ -1565,8 +1568,7 @@ NX.filterCourses = function () {
   }
   const tsVal = $('nx-filter-tongshi')?.value;
   if (tsVal) {
-    const tsMap = { TS1: '人文课组', TS2: '社科课组', TS3: '艺术课组', TS4: '科学课组' };
-    list = list.filter(c => (c.tongshiGroup || '').includes(tsMap[tsVal] || ''));
+    list = list.filter(c => NX.tongshiGroupLabels(c.tongshiGroup).includes(NX.TONGSHI_GROUPS[tsVal]));
   }
   const featVal = $('nx-filter-feature')?.value;
   if (featVal) list = list.filter(c => (c.courseFeature || '').includes(featVal));
