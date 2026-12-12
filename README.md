@@ -104,6 +104,8 @@ NextTHUxk 是清华本科生选课网页的非官方浏览器扩展。工作台�
 
 [架构说明](docs/ARCHITECTURE.md) · [变量说明](docs/VARIABLES.md) · [更新历史](CHANGELOG.md)
 
+日期构建使用 `v2.4.4+20261212` 这样的 Release 标签。安装包在 `version_name` 中记录 `2.4.4+20261212`，并给 `version` 分配递增的数字版本，例如 `2.4.4.1`。插件先比较基础版本，同一基础版本再按构建日期判断更新。
+
 ## 注意事项
 
 - 仅在清华选课网站域名下生效（zhjwxk / zhjw / webvpn）

@@ -1,6 +1,9 @@
 const _browser = typeof browser !== 'undefined' ? browser : chrome;
 const statusEl = document.getElementById('status');
 const launchBtn = document.getElementById('launch');
+const manifest = _browser.runtime.getManifest();
+const versionLabel = manifest.version_name || manifest.version;
+document.querySelector('.ver').textContent = 'v' + versionLabel.replace(/^v/, '');
 
 _browser.tabs.query({ active: true, currentWindow: true }, tabs => {
   const tab = tabs[0];

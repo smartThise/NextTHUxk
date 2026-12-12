@@ -4,13 +4,14 @@
 var NX = NX || {};
 
 NX.cmpVer = function (a, b) {
-  const pa = a.replace(/^v/, '').split('.').map(Number);
-  const pb = b.replace(/^v/, '').split('.').map(Number);
-  for (let i = 0; i < 3; i++) {
-    if ((pa[i] || 0) > (pb[i] || 0)) return 1;
-    if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+  const va = NX.parseReleaseVersion(a);
+  const vb = NX.parseReleaseVersion(b);
+  if (!va || !vb) return 0;
+  for (let i = 0; i < 4; i++) {
+    const delta = (va.parts[i] || 0) - (vb.parts[i] || 0);
+    if (delta) return Math.sign(delta);
   }
-  return 0;
+  return Math.sign(va.date - vb.date);
 };
 
 NX.volNeedsRefresh = function (volTs) {
@@ -39,7 +40,7 @@ NX.fmtTime = function (ts) {
 };
 
 NX.checkUpdate = async function () {
-  const { esc, store, CUR_VER, DANGEROUS_VERS } = NX;
+  const { store, CUR_VER, RELEASE_VER, DANGEROUS_VERS } = NX;
   if (DANGEROUS_VERS.includes(CUR_VER)) {
     NX.showDangerBanner();
     return;
@@ -52,7 +53,7 @@ NX.checkUpdate = async function () {
     const data = await resp.json();
     await store.set('lastUpdateCheck', Date.now());
     const remote = (data.tag_name || '').replace(/^v/, '');
-    if (remote && NX.cmpVer(remote, CUR_VER) > 0) {
+    if (remote && NX.cmpVer(remote, RELEASE_VER) > 0) {
       NX.showUpdateBanner(remote, data.html_url);
     }
   } catch (e) { /* silent */ }

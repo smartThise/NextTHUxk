@@ -11,10 +11,25 @@ NX.TAG = '[NextTHUxk]';
 NX.SP = 'nextthuxk_';
 NX.DATA_VER = 6;
 NX.TONGSHI_GROUPS = { TS1: '人文课组', TS2: '社科课组', TS3: '艺术课组', TS4: '科学课组' };
-// 版本单源：直接读 manifest（双版本源实录——v2.0.1 只改了 manifest 没改这里，
-// 运行时自报 2.0.0，cmpVer('2.0.1','2.0.0')>0 → 已装 2.0.1 仍永远提示更新）
-NX.CUR_VER = (NX.browser.runtime && NX.browser.runtime.getManifest) ? NX.browser.runtime.getManifest().version : '2.4.4';
-NX.BUILD = 'v' + NX.CUR_VER;   // 面板和启动日志使用同一版本号
+NX.parseReleaseVersion = function (value) {
+  if (typeof value !== 'string') return null;
+  const match = /^v?((?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){0,3})(?:\+([1-9]\d{7}))?$/.exec(value);
+  if (!match) return null;
+  const parts = match[1].split('.').map(Number);
+  if (parts.some(n => n > 65535) || !parts.some(Boolean)) return null;
+  return { parts, date: Number(match[2] || 0) };
+};
+
+const extensionManifest = NX.browser.runtime?.getManifest?.();
+NX.CUR_VER = extensionManifest?.version || '2.4.4';
+// manifest.version 保留给浏览器，日期构建用 version_name 对应 Release 标签。
+const releaseName = extensionManifest?.version_name;
+const release = NX.parseReleaseVersion(releaseName);
+const manifestVersion = NX.parseReleaseVersion(NX.CUR_VER);
+NX.RELEASE_VER = release?.date && manifestVersion && release.parts.length === 3 &&
+    release.parts.every((n, i) => n === (manifestVersion.parts[i] || 0))
+  ? releaseName.replace(/^v/, '') : NX.CUR_VER;
+NX.BUILD = 'v' + NX.RELEASE_VER;
 NX.DANGEROUS_VERS = ['1.0.1','1.0.2','1.0.3','1.1.2','1.2.0'];
 NX.ZY_LIMITS = {
   bx: [[1,1],[2,2],[3,Infinity]], // 必修：1志愿1门, 2志愿2门, 3志愿无限
