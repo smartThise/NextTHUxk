@@ -6,7 +6,10 @@ var NX = NX || {};
 // 每个学期的每个教学班单独存储，多标签页收藏不同课程时互不覆盖。
 NX.favoriteKey = c => c.code + '_' + NX.normSeq(c.seq);
 const favoritePrefix = sem => NX.SP + 'favorite:' + sem + ':';
-NX.favoriteCourses = () => Array.from(NX.state.favorites.values(), c => NX.getCourse(c.code, c.seq) || c);
+NX.favoriteCourses = () => Array.from(NX.state.favorites.values(), saved => {
+  const course = NX.getCourse(saved.code, saved.seq);
+  return !NX.state.semesterLoading && course?._catalogDetails ? course : saved;
+});
 
 let favoriteLoad;
 let favoriteDetails;
@@ -18,20 +21,20 @@ NX.clearFavoriteDetails = function () {
 
 NX.loadFavoriteDetails = async function (courses, retryKey) {
   const { state } = NX;
-  if (!state.SEM || state.favoritesSemester !== state.SEM) return;
-  if (!favoriteDetails || favoriteDetails.sem !== state.SEM || favoriteDetails.pool !== state.allCourses) {
+  if (!state.SEM || state.semesterLoading || state.favoritesSemester !== state.SEM) return;
+  if (!favoriteDetails?.sameSemester() || favoriteDetails.pool !== state.allCourses) {
     NX.clearFavoriteDetails();
-    favoriteDetails = { sem: state.SEM, pool: state.allCourses, controller: new AbortController(), status: new Map() };
+    favoriteDetails = { sameSemester: NX.semesterGuard(), pool: state.allCourses, controller: new AbortController(), status: new Map() };
   }
   const run = favoriteDetails;
-  const current = () => run === favoriteDetails && run.sem === state.SEM && run.pool === state.allCourses;
+  const current = () => run === favoriteDetails && run.sameSemester() && run.pool === state.allCourses;
   if (retryKey && run.status.get(retryKey) !== 'loading') run.status.delete(retryKey);
   const keys = new Set();
   const codes = new Set();
   for (const course of courses) {
     const key = NX.favoriteKey(course);
     if (run.status.has(key) || !state.favorites.has(key)) continue;
-    if (course !== state.favorites.get(key) && course.capacity > 0 && course.remaining != null) continue;
+    if (NX.getCourse(course.code, course.seq)?._catalogDetails) continue;
     run.status.set(key, 'loading');
     keys.add(key);
     codes.add(course.code);
@@ -44,7 +47,7 @@ NX.loadFavoriteDetails = async function (courses, retryKey) {
       try {
         const result = await NX.serverSearchStorm({ kch: code, forceAll: true, signal: run.controller.signal });
         for (const row of result.rows || []) {
-          if (row.code === code && keys.has(NX.favoriteKey(row))) found.push(row);
+          if (row._catalogDetails && row.code === code && keys.has(NX.favoriteKey(row))) found.push(row);
         }
       } catch (err) {
         if (current()) console.warn(NX.TAG, '收藏教学班查询失败', code, err);
@@ -62,7 +65,6 @@ NX.loadFavoriteDetails = async function (courses, retryKey) {
       for (const row of rows) {
         const course = NX.getCourse(row.code, row.seq);
         if (course && course !== row) {
-          if (!course.teacherId) course.teacherId = row.teacherId;
           if (!course.attr) course.attr = row.attr;
           if (!state.isQueuePhase && state.volMap?.[NX.favoriteKey(row)]) NX.applyVolunteer([course], state.volMap);
         }
@@ -83,6 +85,7 @@ NX.favoriteDetailStatus = key => favoriteDetails?.status.get(key);
 
 NX.loadFavorites = async function (sem) {
   const { state } = NX;
+  const sameSemester = NX.semesterGuard();
   NX.clearFavoriteDetails();
   state.favoritesSemester = '';
   state.favorites.clear();
@@ -90,7 +93,7 @@ NX.loadFavorites = async function (sem) {
   const local = NX.browser.storage.local, prefix = favoritePrefix(sem);
   const keys = local.getKeys ? (await local.getKeys()).filter(k => k.startsWith(prefix)) : null;
   const records = await local.get(keys);
-  if (favoriteLoad !== load || state.SEM !== sem) return;
+  if (favoriteLoad !== load || !sameSemester() || state.SEM !== sem) return;
   for (const [key, course] of Object.entries(records)) {
     if (key.startsWith(prefix) && !load.changed.has(key) && course?.code) state.favorites.set(NX.favoriteKey(course), course);
   }

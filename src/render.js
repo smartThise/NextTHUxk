@@ -140,7 +140,7 @@ NX.courseCardHtml = function (c, ctx) {
           '<span class="nx-card-credit">' + c.credits + '学分</span>' +
           '<span class="nx-card-code">' + esc(c.code) + (c.seq && c.seq !== '0' ? '-' + esc(c.seq) : '') + '</span>' +
         '</div>' +
-        '<div class="nx-card-status">' + (snapshot ? '' : remPillHtml + statusPillHtml) + favoriteButton + '</div>' +
+      '<div class="nx-card-status">' + (snapshot ? (selected || cand ? statusPillHtml : '') : remPillHtml + statusPillHtml) + favoriteButton + '</div>' +
       '</div>' +
       '<div class="nx-card-facts">' + factParts.join('') + '</div>' +
       conflictHtml;

@@ -124,6 +124,7 @@ NX.parseCatalog = function (doc) {
     // 「任选」单行，用户十二报实锤。一级课表仍随后回填/覆盖权威类型。）
     const attrCell = [...tds].map(td => (td.textContent || '').trim()).find(c => c === '必修' || c === '限选' || c === '任选');
     out.push({
+      _catalogDetails: true,
       code,
       seq: cell(ix('seq')),
       name,
@@ -2165,11 +2166,19 @@ NX.mergeServerRows = function (rows) {
       if (!ex.time && r.time) ex.time = r.time;
       else if (!parses(ex) && parses(r)) ex.time = r.time || ex.time;   // 垃圾 time（如已选行列序兜底抓到课号）换真能解析的
       if (!ex.teacher && r.teacher) ex.teacher = r.teacher;
+      if (!ex.teacherId && r.teacherId) ex.teacherId = r.teacherId;
       if (!ex.credits && r.credits) ex.credits = r.credits;
       if (!ex.department && r.department) ex.department = r.department;
       if (r.tongshiGroup) ex.tongshiGroup = r.tongshiGroup;
       if (r.courseFeature) ex.courseFeature = r.courseFeature;
       if (!ex.xkTextNote && r.xkTextNote) ex.xkTextNote = r.xkTextNote;
+      if (r._catalogDetails) {
+        ex._catalogDetails = true;
+        if (r.detailUrl) ex.detailUrl = r.detailUrl;
+        if (r.grade) ex.grade = r.grade;
+        ex.gradCapacity = r.gradCapacity;
+        ex.gradRemaining = r.gradRemaining;
+      }
       // 社区点评匹配转移（用户实锤「徽章显示评分、点详情却说没评价、链接跳
       // 搜索页」）：搜索行在 serverSearch 里已挂 _tbRef，合并进已有行时若不
       // 转移，getCourse 取回的旧行无匹配 → 弹窗 e=null →「还没点评」+ 兜底

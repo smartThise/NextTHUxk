@@ -8,7 +8,7 @@ const code = '30240042';
 const snapshot = seq => ({ code, seq, name: '人工智能导论', teacher: seq === '1' ? '王宏宁' : '艾清遥', credits: 2, attr: '必修' });
 const catalogRow = (seq, remaining) => ({
   ...snapshot(seq), seq: seq.padStart(2, '0'), capacity: 140, remaining,
-  available: remaining > 0, teacherId: 'teacher' + seq,
+  available: remaining > 0, teacherId: 'teacher' + seq, _catalogDetails: true,
 });
 
 async function openFavorites() {
@@ -89,13 +89,39 @@ test('late responses after leaving favorites or removing a favorite do not resto
 
 test('a partially loaded selected section keeps its selection and gains the catalog details', async () => {
   const NX = await openFavorites();
-  const selected = { ...snapshot('1'), selected: true, typeCode: '006', zy: 2, capacity: 0, remaining: 0 };
+  const selected = { ...snapshot('1'), selected: true, typeCode: '006', zy: 2, capacity: 140, remaining: 0 };
   NX.state.allCourses.push(selected);
   NX.rebuildCourseMap();
+  assert.match(html(NX, NX.favoriteCourses()[0]), /已选·2志愿/);
   NX.state.volMap = { [code + '_1']: { capacity: 140, applied: 61, volRequired: '1,2,49' } };
   NX.serverSearchStorm = async () => ({ rows: [catalogRow('1', 140)] });
   await NX.loadFavoriteDetails(NX.favoriteCourses());
   assert.equal(NX.favoriteCourses()[0], selected);
   const rendered = html(NX, selected);
   for (const text of ['已选·2志愿', '余 140/140', '61/140', 'teacher1', '退选']) assert.ok(rendered.includes(text), text);
+});
+
+test('late favorite details cannot merge after switching away and back to the same semester', async () => {
+  const NX = await openFavorites();
+  let finish, lookupSignal;
+  NX.serverSearchStorm = ({ signal }) => {
+    lookupSignal = signal;
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const pending = NX.loadFavoriteDetails(NX.favoriteCourses());
+  NX.setSemester('other');
+  NX.setSemester('term');
+  assert.equal(lookupSignal.aborted, true);
+  finish({ rows: [catalogRow('1', 10)] });
+  await pending;
+  assert.equal(NX.getCourse(code, '1'), undefined);
+});
+
+test('a partial tab lookup leaves the favorite available for retry', async () => {
+  const NX = await openFavorites();
+  NX.serverSearchStorm = async () => ({ rows: [{ ...catalogRow('1', 0), partial: true, _catalogDetails: false }] });
+  await NX.loadFavoriteDetails(NX.favoriteCourses());
+  assert.match(html(NX, NX.favoriteCourses()[0]), /重新加载/);
+  assert.equal(NX.state.favorites.size, 2);
+  assert.equal(NX.getCourse(code, '1'), undefined);
 });

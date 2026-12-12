@@ -58,6 +58,7 @@ NX.setSemester = function (semester) {
   state.SEM = semester;
   state.semesterRevision++;
   state.semesterLoading = true;
+  NX.clearFavoriteDetails?.();
   state._volDepts = {};
   state._selVolTried = {};
 };
