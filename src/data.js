@@ -1689,9 +1689,10 @@ NX.backfillCandidateMeta = async function (candidates) {
     try {
       const r = await NX.serverSearch({ kch: c.code });
       const rows = r.rows || [];
-      // 三段匹配（同款修法：归一精确 → 同课同师 → 首行兜底）——同课号多班
-      // 时 rows[0] 常是别的班，借时间/学分张冠李戴
-      const hit = rows.find(x => NX.normSeq(x.seq || '0') === NX.normSeq(c.seq || '0'))
+      // 课序缺失时无法确认教学班，不能用其他班的教师回填后匹配点评。
+      const seq = NX.normSeq(c.seq);
+      const section = rows.find(x => x.code === c.code && NX.normSeq(x.seq) === seq);
+      const hit = section
         || rows.find(x => c.teacher && x.teacher === c.teacher)
         || rows[0];
       if (hit) {
@@ -1699,7 +1700,7 @@ NX.backfillCandidateMeta = async function (candidates) {
         c.capacity = hit.capacity || 0;
         c.remaining = hit.remaining || 0;
         c.available = !!hit.available;
-        if (!c.teacher && hit.teacher) c.teacher = hit.teacher;
+        if (seq !== '0' && !c.teacher && section?.teacher) c.teacher = section.teacher;
         if (!c.time && hit.time) c.time = hit.time;
         c.xkTextNote = hit.xkTextNote || '';
       }
@@ -2141,6 +2142,7 @@ NX.mergeServerRows = function (rows) {
   const { state } = NX;
   if (!rows || !rows.length) return 0;
   const byKey = new Map(state.allCourses.map(c => [c.code + '_' + NX.normSeq(c.seq || '0'), c]));   // 键归一：池内已选 'code_1' vs 搜索行 'code_01' 不归一会推重复卡片
+  const reviewRows = rows.slice();
   let added = 0, filled = 0;
   // 可解析 = 大节或钟点任一通（用于「已有行是垃圾 time（列序兜底抓到课号等），
   // 新行带来真能上轴的 time/note」时安全替换）
@@ -2159,14 +2161,22 @@ NX.mergeServerRows = function (rows) {
     const ex = byKey.get(k);
     if (!ex) { state.allCourses.push(r); byKey.set(k, r); added++; }
     else {
-      // 池内已有行：回填缺失字段（OneTHU join 池语义——搜索/回填行带来的
-      // note（外校时间）能落到已选课上；已有真值不动，绝不覆盖）
+      // 搜索卡片和池内对象分别按各自的课名、教师匹配，不能直接复制 _tbRef。
+      if (ex !== r) reviewRows.push(ex);
       const before = ex.note + '|' + ex.time;
       if (!ex.note && r.note) ex.note = r.note;
       if (!ex.time && r.time) ex.time = r.time;
       else if (!parses(ex) && parses(r)) ex.time = r.time || ex.time;   // 垃圾 time（如已选行列序兜底抓到课号）换真能解析的
-      if (!ex.teacher && r.teacher) ex.teacher = r.teacher;
-      if (!ex.teacherId && r.teacherId) ex.teacherId = r.teacherId;
+      // 目录可能换教师或清空教师。部分信息页不能覆盖已有的完整目录行。
+      if (r._catalogDetails || !ex._catalogDetails) {
+        if (r.name) ex.name = r.name;
+        if (r._catalogDetails || r.teacher != null) {
+          const teacher = r.teacher || '';
+          if (ex.teacher !== teacher) ex.teacherId = '';
+          ex.teacher = teacher;
+        }
+        if (r.teacherId) ex.teacherId = r.teacherId;
+      }
       if (!ex.credits && r.credits) ex.credits = r.credits;
       if (!ex.department && r.department) ex.department = r.department;
       if (r.tongshiGroup) ex.tongshiGroup = r.tongshiGroup;
@@ -2179,11 +2189,6 @@ NX.mergeServerRows = function (rows) {
         ex.gradCapacity = r.gradCapacity;
         ex.gradRemaining = r.gradRemaining;
       }
-      // 社区点评匹配转移（用户实锤「徽章显示评分、点详情却说没评价、链接跳
-      // 搜索页」）：搜索行在 serverSearch 里已挂 _tbRef，合并进已有行时若不
-      // 转移，getCourse 取回的旧行无匹配 → 弹窗 e=null →「还没点评」+ 兜底
-      // 链接跳搜索页。徽章行与详情行从此同一份匹配。
-      if (!ex._tbRef && r._tbRef) ex._tbRef = r._tbRef;
       // 容量/余量刷新（用户实锤「形策跳转左边看得见余量、右边暂存不显示」）：
       // 旧版只回填文字字段不刷数字——池内残行（列位漂移时代容量解析成 0/旧
       // 搜索的过期数）永远吃不到新行的真值，暂存徽章合成 ac.capacity>0 就
@@ -2237,17 +2242,7 @@ NX.mergeServerRows = function (rows) {
       rows.slice(0, 3).map(r => r.code + '_' + (r.seq || '0') + '→' + (r.attr || '空') +
         ((state.levelMap || {})[r.code + '_' + NX.normSeq(r.seq)] ? '(键命中)' : '(键未命中)')).join(' , '));
   }
-  if (NX.tbAttach) { try { NX.tbAttach(rows); } catch (e) {} }   // fail-soft
-  // ⚠️ 挂载时机在合并之后——搜索行此刻才有 _tbRef，必须在此处把匹配转移给
-  // 池内 ex 行（getCourse 取回 ex；此前在合并循环里转移是空转：那时
-  // r._tbRef 还没挂——用户实锤「徽章有评分、详情说没评价」二报未除根）
-  try {
-    for (const r of rows) {
-      if (!r._tbRef) continue;
-      const ex = byKey.get(r.code + '_' + NX.normSeq(r.seq || '0'));
-      if (ex && ex !== r && !ex._tbRef) ex._tbRef = r._tbRef;
-    }
-  } catch (e) { console.warn(NX.TAG, 'tbRef 转移失败', e); }
+  NX.tbAttach?.(reviewRows);
   // 志愿统计：已拉数据立刻应用到本批渲染行（launch 只把数据写进了池内
   // 旧行——搜索/跳转回来的新行对象此前永远拿不到，全卡「无数据」，
   // 用户十一报实锤）；未拉院系防抖补拉，拉完合并 volMap 回刷全池+当前行。

@@ -274,8 +274,8 @@ flag 四值：`bx` 必修 / `xx` 限选 / `rx` 任选 / `ty` 体育。
 
 | 字段 | 说明 |
 |---|---|
-| `_tbRef` | 匹配到的社区索引条目 `{kcm, jsm, kkdw, sqid, tid, count, avg, nt}`（无匹配时删除） |
-| `_tbSnip` | 最新点评节选（AI 参考；正文拉取时补全，初始 `''`） |
+| `_tbRef` | 匹配到的社区索引条目 `{kcm, jsm, kkdw, sqid, tid, count, avg}`（无匹配时删除） |
+| `_tbSnip` | 可选的 AI 参考节选，失配或更换 `sqid` 时清除 |
 
 ### 3.7 分类页签行（`parseTabGrid`，data.js:1498-1506）
 
@@ -491,20 +491,17 @@ IIFE 内私有（未挂 NX 的），通过闭包共享：
 | `S`（挂为 `NX.tbState`） | 评价层总状态对象，见下 |
 | `S.ready` | 索引是否已建图 |
 | `S.loadingPromise` | 单飞行加载 promise（防并发重复拉索引） |
-| `S.entries` | 全部索引条目数组 `[{kcm, jsm, kkdw, sqid, tid, count, avg, nt}]` |
+| `S.entries` | 全部索引条目数组 `[{kcm, jsm, kkdw, sqid, tid, count, avg}]` |
 | `S.bySqid` | Map：`sqid → 条目` |
-| `S.byNameT` | Map：`归一课名 + \\u0001 + 教师 token 键 → [条目]`（T1 精确匹配索引） |
-| `S.byName` | Map：`归一课名 → [条目]`（T2 同名桶） |
+| `S.byNameT` | 以规范化后的课名和完整教师名为键，存储唯一条目。有歧义时存储 `null` |
 | `S.detailCache` | Map：`sqid → {ts, data}` 正文内存缓存（10min） |
-| `S.stats` | 匹配统计 `{t1, t2, t3, miss, total, matched}`（每次 tbAttach 重置） |
+| `S.stats` | 最近一次批量匹配的统计 `{matched, total}` |
 | `sgEl / sgItems / sgIdx / sgBlurTimer` | 联想词：下拉元素 / 候选课程数组 / 键盘选中索引 / 失焦延迟句柄 |
 
 条目字段（`slimIndex` 精简后）：`kcm` 课名 / `jsm` 教师 / `kkdw` 院系 / `sqid`
-课程 ID / `tid` 教师 ID（可空）/ `count` 点评数 / `avg` 均分（一位小数）/ `nt`
-教师 token 数组。
+课程 ID / `tid` 教师 ID（可空）/ `count` 点评数 / `avg` 均分（一位小数）。
 
-归一化函数：`normName`（NFKC + 去全部空白 + 小写）、`normTeacherTokens`
-（按 `,，、;；/\s` 拆 token）、`tKey`（token 排序后 `\u0002` 连接）。
+`reviewKey` 统一全半角括号，去掉课名中的全部空白及教师名首尾空白，保留大小写和完整后缀。
 
 ---
 

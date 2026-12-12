@@ -76,7 +76,7 @@ NextTHUxk/
     ├── gbk.js             # GBK 百分号编码（OneTHU gbk-table.ts 逐字节移植）
     ├── data.js            # 教务 HTML/接口解析 + 全部数据获取函数
     ├── probability.js     # 概率级联计算
-    ├── reviews.js         # 社区评价（IIFE 封装，三级匹配器）
+    ├── reviews.js         # 社区评价（IIFE 封装，课名与教师严格匹配）
     ├── state.js           # 课表/冲突/暂存/草稿/选课状态
     ├── render.js          # 渲染 + 筛选 + 搜索调度
     ├── ai.js              # AI 搜索 + 排课
@@ -414,7 +414,7 @@ rem = volCapacity (或 capacity)
 池渲染一次性保险丝（`_jumpPoolTried` 防递归）→ 静默爬全量一轮（`_jumpAutoAll`）→
 30s 意图过期。绝不高亮同名第一门充数。
 
-### 8.5 社区评价三级匹配（reviews.js，见 §15）
+### 8.5 社区评价严格匹配（reviews.js，见 §15）
 
 ### 8.6 体育课判定 `isSportsCourse`（data.js:159）
 
@@ -716,22 +716,15 @@ fail-soft。
 
 ### 15.1 索引 SWR
 
-`tbEnsureIndex`（reviews.js:102）：
+- `tbEnsureIndex` 读取本地缓存（`tbookIdx`，版本 `IDX_VER=1`），调用 `buildMaps` 建立 `bySqid` 和 `byNameT` 索引。
+- 初始化时，有可用缓存就先显示。缓存未满 24 小时（`IDX_TTL`）时后台更新，否则等待刷新请求完成。
+- 并发加载共用 `S.loadingPromise`。刷新后 `reattachAll` 重新匹配课程并更新徽章。
 
-- storage 读缓存（`tbookIdx`，版本 `IDX_VER=1`）→ 立即 `buildMaps` 建三索引
-  （`bySqid` / `byNameT` / `byName`）；
-- 缓存超 24h（`IDX_TTL`）→ 后台刷新；新鲜 → 也静默预热到最新（失败明天再说）；
-- 单飞行 promise（`S.loadingPromise`）防并发；
-- 刷新后 `reattachAll` 重挂徽章。
+### 15.2 课名和教师严格匹配 `tbMatch`
 
-### 15.2 三级匹配器 `tbMatch`（reviews.js:146）
-
-- **T1**：课名（NFKC 折叠全角/去空白/小写）+ 教师 token 集（排序连接）双精确；
-- **T2**：同名桶内教师 token 相交评分（`10+交集数`，单方无教师信息=中分 5，
-  热门度微加权 `min(count,10)×0.01`）取最优；
-- **T3**：命名漂移兜底——去 `(英)/荣誉/尾缀序号` 再试一次，**必须过教师核对**
-  （否则英文班会错吸中文班评价）；
-- miss 记入 `S.stats`。实测 1345 门有点评课程 100% 命中。
+- 课名和教师名统一全半角括号。课名去除空白，保留大小写、语种、荣誉和序号。教师字段只去除首尾空白，完整比较。
+- 课名或教师缺失、教师待定、同一组合对应多个 `sqid` 时不显示评价。点评数量不参与匹配。
+- 目录刷新后，搜索行和课程池分别重新匹配。失配时清除旧评价，切换 `sqid` 时清除旧节选。
 
 ### 15.3 正文与 UI
 
