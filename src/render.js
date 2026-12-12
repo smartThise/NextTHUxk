@@ -144,7 +144,12 @@ NX.courseCardHtml = function (c, ctx) {
       '</div>' +
       '<div class="nx-card-facts">' + factParts.join('') + '</div>' +
       conflictHtml;
-  if (snapshot) return header + noteHtml + '<div class="nx-card-actions"><button type="button" class="nx-detail-btn nx-favorite-lookup">查看最新课程信息</button></div></div></div>';
+  if (snapshot) {
+    const loading = NX.favoriteDetailStatus(qKey) === 'loading';
+    const status = loading ? '正在读取教学班信息…' : '暂未查到该教学班的最新信息';
+    return header + noteHtml + '<div class="nx-card-actions"><span class="nx-stage-sub" role="status">' + status + '</span>' +
+      (loading ? '' : '<button type="button" class="nx-detail-btn nx-favorite-lookup">重新加载</button>') + '</div></div></div>';
+  }
 
   // ③ 中部右栏：精炼容量条 + 志愿摘要 + 整齐 3×3 概率矩阵
   const volParts = [];
@@ -472,7 +477,8 @@ NX.bindCardDelegation = function (el) {
       const c = NX.state.renderList.find(row => NX.favoriteKey(row) === NX.favoriteKey(card.dataset));
       if (!c) return;
       if (cls.contains('nx-favorite-lookup')) {
-        NX.jumpToCourse(c.code, c.seq, c.teacher, c.time);
+        NX.loadFavoriteDetails([c], NX.favoriteKey(c));
+        NX.filterCourses();
         return;
       }
       const save = btn.getAttribute('aria-pressed') !== 'true';
@@ -1752,6 +1758,7 @@ NX.filterCourses = function () {
   NX.updateSearchClear();
   if (state._searchComposing) return;
   const f = state.shadow.querySelector('.nx-chip.on')?.dataset.f || 'all';
+  if (f !== 'favorites') NX.clearFavoriteDetails?.();
   if (f === 'plan') { NX.cancelServerSearch(false); renderPlanView(q); return; }
 
   // —— 服务端条件指纹：这些变化 = 换一次服务器查询（OneTHU newSearch 语义）。
@@ -1785,6 +1792,7 @@ NX.filterCourses = function () {
     list = allCourses;
     if (f === 'favorites') {
       list = NX.favoriteCourses();
+      NX.loadFavoriteDetails(list);
       if (NX.tbState?.ready) NX.tbAttach(list);
       if (!list.length) {
         renderCourses([]);
