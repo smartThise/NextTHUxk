@@ -4,7 +4,7 @@
 
 # OneTHU NextTHUxk
 
-**2.4.4 · OneTHU Tahoe 选课工作台**
+**2.4.5 · OneTHU Tahoe 选课工作台**
 
 在选课网页里搜索课程、预览课表、暂存方案，再确认提交。
 

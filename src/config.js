@@ -21,7 +21,7 @@ NX.parseReleaseVersion = function (value) {
 };
 
 const extensionManifest = NX.browser.runtime?.getManifest?.();
-NX.CUR_VER = extensionManifest?.version || '2.4.4';
+NX.CUR_VER = extensionManifest?.version || '2.4.5';
 // manifest.version 保留给浏览器，日期构建用 version_name 对应 Release 标签。
 const releaseName = extensionManifest?.version_name;
 const release = NX.parseReleaseVersion(releaseName);
