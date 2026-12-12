@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "NextTHUxk",
   "short_name": "NextTHUxk",
-  "version": "2.4.3",
+  "version": "2.4.4",
   "description": "下一代选课 - OneTHU Tahoe 液态玻璃双栏工作台与多协议 AI 选课助手。",
   "permissions": [
     "activeTab",
