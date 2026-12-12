@@ -9,9 +9,81 @@ const favoritePrefix = sem => NX.SP + 'favorite:' + sem + ':';
 NX.favoriteCourses = () => Array.from(NX.state.favorites.values(), c => NX.getCourse(c.code, c.seq) || c);
 
 let favoriteLoad;
+let favoriteDetails;
+
+NX.clearFavoriteDetails = function () {
+  favoriteDetails?.controller.abort();
+  favoriteDetails = null;
+};
+
+NX.loadFavoriteDetails = async function (courses, retryKey) {
+  const { state } = NX;
+  if (!state.SEM || state.favoritesSemester !== state.SEM) return;
+  if (!favoriteDetails || favoriteDetails.sem !== state.SEM || favoriteDetails.pool !== state.allCourses) {
+    NX.clearFavoriteDetails();
+    favoriteDetails = { sem: state.SEM, pool: state.allCourses, controller: new AbortController(), status: new Map() };
+  }
+  const run = favoriteDetails;
+  const current = () => run === favoriteDetails && run.sem === state.SEM && run.pool === state.allCourses;
+  if (retryKey && run.status.get(retryKey) !== 'loading') run.status.delete(retryKey);
+  const keys = new Set();
+  const codes = new Set();
+  for (const course of courses) {
+    const key = NX.favoriteKey(course);
+    if (run.status.has(key) || !state.favorites.has(key)) continue;
+    if (course !== state.favorites.get(key) && course.capacity > 0 && course.remaining != null) continue;
+    run.status.set(key, 'loading');
+    keys.add(key);
+    codes.add(course.code);
+  }
+  if (!keys.size) return;
+  const found = [];
+  try {
+    for (const code of codes) {
+      if (!current()) return;
+      try {
+        const result = await NX.serverSearchStorm({ kch: code, forceAll: true, signal: run.controller.signal });
+        for (const row of result.rows || []) {
+          if (row.code === code && keys.has(NX.favoriteKey(row))) found.push(row);
+        }
+      } catch (err) {
+        if (current()) console.warn(NX.TAG, '收藏教学班查询失败', code, err);
+      }
+    }
+    if (!current()) return;
+    const rows = found.filter(row => state.favorites.has(NX.favoriteKey(row)));
+    if (rows.length) {
+      for (const row of rows) {
+        const saved = state.favorites.get(NX.favoriteKey(row));
+        if (!row.attr) row.attr = saved.attr;
+        if (!row.teacherId) row.teacherId = saved.teacherId;
+      }
+      if (NX.mergeServerRows(rows)) NX.rebuildCourseMap();
+      for (const row of rows) {
+        const course = NX.getCourse(row.code, row.seq);
+        if (course && course !== row) {
+          if (!course.teacherId) course.teacherId = row.teacherId;
+          if (!course.attr) course.attr = row.attr;
+          if (!state.isQueuePhase && state.volMap?.[NX.favoriteKey(row)]) NX.applyVolunteer([course], state.volMap);
+        }
+        run.status.set(NX.favoriteKey(row), 'ready');
+      }
+    }
+  } catch (err) {
+    console.warn(NX.TAG, '收藏教学班信息加载失败', err);
+  } finally {
+    if (current()) {
+      for (const key of keys) if (run.status.get(key) === 'loading') run.status.set(key, 'missing');
+      NX.filterCourses();
+    }
+  }
+};
+
+NX.favoriteDetailStatus = key => favoriteDetails?.status.get(key);
 
 NX.loadFavorites = async function (sem) {
   const { state } = NX;
+  NX.clearFavoriteDetails();
   state.favoritesSemester = '';
   state.favorites.clear();
   const load = favoriteLoad = { sem, changed: new Set() };
