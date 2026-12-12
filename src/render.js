@@ -1684,7 +1684,7 @@ NX.matchesScheduleFilter = function (course, { days, exclude }, period) {
 // 核心池；浏览模式（空关键词）一页一请求翻页，绝不连发。
 /** 服务器查询条件指纹（filterCourses 与全量守卫共用——同指纹才允许互相
  *  覆盖搜索结果；#33 实锤：loadAll 112 行全量被同查询的首页搜索降级回 20 行） */
-NX.hasSearchCriteria = opts => !!(opts.kch || opts.kcm || opts.weekday || opts.section || opts.grade
+NX.hasSearchCriteria = opts => !!(opts.kch || opts.kcm || opts.department || opts.weekday || opts.section || opts.grade
   || opts.rxklxm || opts.kctsm || opts.onlyAvailable || opts.gradAvail);
 
 NX.isReviewBrowse = function () {
@@ -1701,7 +1701,7 @@ NX.serverSigOf = function () {
     $('nx-filter-tongshi')?.value || '', $('nx-filter-feature')?.value || '',
     $('nx-filter-grade-filter')?.value || '', $('nx-filter-bksrem')?.value || '',
     $('nx-filter-yjsrem')?.value || '', NX.weekdayFilter().serverDay,
-    $('nx-filter-period')?.value || '', NX.isReviewBrowse(),
+    $('nx-filter-period')?.value || '', $('nx-filter-dept')?.value || '', NX.isReviewBrowse(),
   ]);
 };
 
@@ -1839,6 +1839,8 @@ NX.filterCourses = function () {
   else if (f === 'elective') list = list.filter(c => c.attr === '限选' || c.typeLabel === '限选');
   else if (f === 'sports') list = list.filter(c => NX.isSportsCourse(c));
   if (activeGroup) list = list.filter(c => (c.group || c.attr) === activeGroup);
+  const department = $('nx-filter-dept')?.value;
+  if (department && localChip) list = list.filter(c => NX.DEPT_CODES[c.department] === department);
   const cf = $('nx-filter-credits')?.value;
   if (cf) {
     if (cf === '5+') list = list.filter(c => c.credits >= 5);
@@ -2247,6 +2249,7 @@ NX.buildSearchOpts = function () {
     // 课号注入搜索栏（OneTHU 定稿：课号保持，无自动清词）
     kch: codeLike ? rawQ.split(/[-–]/)[0].trim() : '',
     kcm: codeLike ? '' : rawQ,
+    department: $('nx-filter-dept')?.value || '',
     weekday: NX.weekdayFilter().serverDay,
     section: $('nx-filter-period')?.value || '',
     grade: $('nx-filter-grade-filter')?.value || '',

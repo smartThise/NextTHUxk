@@ -140,6 +140,10 @@ const HTML = `
               </div>
             </fieldset>
             <div class="nx-filter-grid">
+              <select id="nx-filter-dept" class="nx-zy-select" aria-label="开课院系">
+                <option value="">开课院系不限</option>
+                ${Object.entries(NX.DEPT_CODES).map(([name, code]) => '<option value="' + code + '">' + NX.esc(name) + '</option>').join('')}
+              </select>
               <select id="nx-filter-conflict" class="nx-zy-select"><option value="">不限制冲突</option><option value="noconflict">仅无冲突</option><option value="conflict">仅冲突</option></select>
               <select id="nx-filter-credits" class="nx-zy-select"><option value="">全部学分</option><option value="1">1学分</option><option value="2">2学分</option><option value="3">3学分</option><option value="4">4学分</option><option value="5+">5+学分</option></select>
               <select id="nx-filter-period" class="nx-zy-select"><option value="">不限大节</option><option value="1">第1大节</option><option value="2">第2大节</option><option value="3">第3大节</option><option value="4">第4大节</option><option value="5">第5大节</option><option value="6">第6大节</option></select>
@@ -825,7 +829,7 @@ $('nextthuxk-exit').onclick = () => toggle(false);
 {
   const ft = $('nx-filter-toggle'), fb = $('nx-filter-body');
   const countActiveFilters = () => Number(NX.weekdayFilter().days.length > 0) + [
-    'nx-filter-conflict', 'nx-filter-credits', 'nx-filter-period',
+    'nx-filter-dept', 'nx-filter-conflict', 'nx-filter-credits', 'nx-filter-period',
     'nx-filter-review-count', 'nx-filter-review-rating', 'nx-sort-by', 'nx-filter-tongshi', 'nx-filter-feature',
     'nx-filter-grade-filter', 'nx-filter-bksrem', 'nx-filter-yjsrem', 'nx-filter-xknote',
   ].filter(id => ($(id)?.value || '').trim()).length;
@@ -937,7 +941,7 @@ const onFilterChanged = () => {
   // 在培养方案页激活服务端高级筛选时，自动切到「全部」展示筛选结果（OneTHU Courses.tsx:695 同款）
   const activeChip = shadow.querySelector('.nx-chip.on')?.dataset.f;
   const hasWeekdays = NX.weekdayFilter().days.length > 0;
-  const hasServerFilter = ['nx-filter-tongshi', 'nx-filter-feature', 'nx-filter-grade-filter', 'nx-filter-period', 'nx-filter-bksrem', 'nx-filter-yjsrem']
+  const hasServerFilter = ['nx-filter-dept', 'nx-filter-tongshi', 'nx-filter-feature', 'nx-filter-grade-filter', 'nx-filter-period', 'nx-filter-bksrem', 'nx-filter-yjsrem']
     .some(id => ($(id)?.value || '').trim());
   const hasReviewFilter = $('nx-filter-review-count').value || $('nx-filter-review-rating').value;
   if (activeChip === 'plan' && (hasServerFilter || hasWeekdays || hasReviewFilter)) {
@@ -958,6 +962,7 @@ $('nx-filter-day-clear').onclick = () => {
   $('nx-filter-weekdays').onchange();
 };
 $('nx-filter-period').onchange = onFilterChanged;
+$('nx-filter-dept').onchange = onFilterChanged;
 $('nx-filter-conflict').onchange = onFilterChanged;
 $('nx-filter-review-count').onchange = onFilterChanged;
 $('nx-filter-review-rating').onchange = onFilterChanged;

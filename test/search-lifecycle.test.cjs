@@ -86,6 +86,53 @@ test('weekday combinations stay local while a single included day uses the catal
   assert.equal(catalog[0].searchParams.get('p_skxq'), '');
 });
 
+test('the department filter uses the official form and retains combined conditions on later pages', async () => {
+  const submissions = [];
+  let resets = 0;
+  const { NX, element, query } = load(async (_url, options) => {
+    if (options.method !== 'POST') {
+      resets++;
+      return response(page() + '<div data-token="prior" data-dept=""></div>');
+    }
+    const fields = new URLSearchParams(options.body);
+    submissions.push(Object.fromEntries(fields));
+    const second = fields.get('page') === '2';
+    return response(page(second ? '00000002' : '00000001', 2) +
+      '<div data-token="updated" data-dept="' + fields.get('p_kkdwnm') + '"></div>');
+  });
+  NX.extractFormFields = html => ({
+    token: html.match(/data-token="([^"]*)"/)[1],
+    p_kkdwnm: html.match(/data-dept="([^"]*)"/)[1],
+  });
+  element('nx-filter-dept').value = '024';
+  assert.equal(NX.hasSearchCriteria(NX.buildSearchOpts()), true);
+  element('nx-filter-weekdays').querySelectorAll = () => [{ value: '3' }];
+  query('系统');
+  await NX.runServerSearch();
+  assert.equal(resets, 1);
+  assert.deepEqual(submissions.map(({ page, token, p_kkdwnm, p_skxq, p_kcm }) =>
+    [page, token, p_kkdwnm, p_skxq, p_kcm]), [['-1', 'prior', '024', '3', '系统'], ['2', 'updated', '024', '3', '系统']]);
+  assert.deepEqual(Array.from(NX.state._searchRows, row => row.code), ['00000001', '00000002']);
+
+  const sig = NX.serverSigOf();
+  element('nx-filter-dept').value = '042';
+  assert.notEqual(NX.serverSigOf(), sig);
+  query('');
+  await NX.runServerSearch();
+  assert.equal(resets, 2);
+  assert.equal(submissions[2].p_kkdwnm, '042');
+  assert.equal(submissions[2].token, 'prior');
+});
+
+test('a catalog response that drops the department is reported without displaying unrelated rows', async () => {
+  const { NX } = load(async () => response(page('unrelated')));
+  NX.extractFormFields = () => ({ token: 'fixture', p_kkdwnm: '' });
+  const result = await NX.serverSearch({ department: '024' });
+  assert.equal(result.pageKind, 'unknown');
+  assert.equal(result.rows.length, 0);
+  assert.match(result.htmlHead, /未保留开课院系/);
+});
+
 test('weekday inclusion matches any selected day and exclusion rejects every class that meets on a blocked day', () => {
   const { NX } = load();
   const match = (time, days, exclude, period = 0) => NX.matchesScheduleFilter({ time }, { days, exclude }, period);

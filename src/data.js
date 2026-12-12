@@ -465,6 +465,8 @@ NX.DEPT_CODES = {
   '为先书院': '477',
   '秀钟书院': '478',
   '笃实书院': '479',
+  '至善书院': '480',
+  '无穹书院': '481',
   '紫荆书院': '482',
   '自强书院': '483',
   '水木书院': '484',
@@ -1898,7 +1900,7 @@ NX.isXkDeadHtml = function (html) {
 
 NX._serverSearchReset = async function (signal) {
   const { state, fetchPage } = NX;
-  await fetchPage(state.BASE + '/xkBks.vxkBksJxjhBs.do?m=kkxxSearch&p_xnxq=' + encodeURIComponent(state.SEM) + '&_t=' + Date.now(), { signal });
+  return fetchPage(state.BASE + '/xkBks.vxkBksJxjhBs.do?m=kkxxSearch&p_xnxq=' + encodeURIComponent(state.SEM) + '&_t=' + Date.now(), { signal });
 };
 
 NX._serverSearchSessionKey = function (opts) {
@@ -1925,7 +1927,6 @@ NX._serverSearchRaw = async function (opts) {
   const page = Math.max(1, o.page || 1);
   const enc = NX.gbkPercentEncode;
   const parts = ['m=kkxxSearch', 'p_xnxq=' + encodeURIComponent(SEM)];
-  if (page > 1) parts.push('page=' + page);
   parts.push('p_kch=' + encodeURIComponent((o.kch || '').trim()));
   const kw = o.kcm && o.kcm.trim();
   parts.push('p_kcm=' + enc(kw || ''));
@@ -1939,13 +1940,33 @@ NX._serverSearchRaw = async function (opts) {
   parts.push('p_kctsm=' + encodeURIComponent(o.kctsm || ''));
   parts.push('p_bkskyl_ig=' + (o.onlyAvailable ? '0' : ''));
   parts.push('p_yjskyl_ig=' + (o.gradAvail ? '0' : ''));
-  const url = BASE + '/xkBks.vxkBksJxjhBs.do?' + parts.join('&') + '&_t=' + Date.now();
+  const action = BASE + '/xkBks.vxkBksJxjhBs.do';
   let html;
   const sessionKey = NX._serverSearchSessionKey(o);
   const resetSession = state._serverSearchSessionKey !== sessionKey;
   try {
-    if (resetSession) await NX._serverSearchReset(o.signal);
-    html = await fetchPage(url, { signal: o.signal });
+    if (o.department) {
+      // 教务原站用表单 POST 筛院系。翻页继续用上一页返回的 token，
+      // 并保留已有查询条件的编码，避免把课名和教师名二次编码。
+      const form = (!resetSession && state._departmentSearchForm) ||
+        NX.extractFormFields(await NX._serverSearchReset(o.signal));
+      NX.throwIfAborted(o.signal);
+      if (!form?.token) return { rows: [], pageKind: 'unknown', htmlHead: '未读到教务院系查询表单，请重试。' };
+      // 原站第 2 页提交 page=2，doQuery() 用 -1 发起新查询。
+      const fields = NX.catalogPostFields(form, page > 1 ? page : -1, o.department);
+      for (const part of parts) fields.delete(part.slice(0, part.indexOf('=')));
+      state._departmentSearchForm = null;
+      html = await fetchPage(action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: fields.toString() + '&' + parts.join('&'),
+        signal: o.signal,
+      });
+    } else {
+      if (resetSession) await NX._serverSearchReset(o.signal);
+      const url = action + '?' + parts.join('&') + (page > 1 ? '&page=' + page : '') + '&_t=' + Date.now();
+      html = await fetchPage(url, { signal: o.signal });
+    }
     NX.throwIfAborted(o.signal);
   } catch (e) {
     NX.throwIfAborted(o.signal);
@@ -1956,6 +1977,13 @@ NX._serverSearchRaw = async function (opts) {
   }
   if (NX.isXkDeadHtml(html)) {
     return { rows: [], pageKind: 'unknown', htmlHead: '会话死页（' + html.replace(/<[^>]+>/g, ' ').trim().slice(0, 80) + '）' };
+  }
+  if (o.department) {
+    const form = NX.extractFormFields(html);
+    if (form?.p_kkdwnm !== o.department) {
+      return { rows: [], pageKind: 'unknown', htmlHead: '教务未保留开课院系条件，请重试。' };
+    }
+    state._departmentSearchForm = form;
   }
   if (resetSession) state._serverSearchSessionKey = sessionKey;
   const rows = parseCatalog(new DOMParser().parseFromString(html, 'text/html'));
@@ -2037,7 +2065,7 @@ NX._serverSearchStorm = async function (opts) {
   let rows = first.rows || [];
   // 外校课号兜底：kkxxSearch 索引不含 BW/PK/GPK 前缀课号 → 一级课表页签
   // 检索表单（任选→限选→必修）原样重搜（教务 web UI 同款路径，实测可搜）
-  if (!rows.length && exactCode && !/^\d+$/.test((o.kch || '').trim())) {
+  if (!rows.length && exactCode && !o.department && !/^\d+$/.test((o.kch || '').trim())) {
     const tabRows = await NX.tabSearchByKch((o.kch || '').trim(), o);
     if (tabRows.length) {
       return { rows: tabRows, page: 1, hasMore: false, totalPages: 1, totalRows: tabRows.length, pageKind: 'ok', viaTab: true };
