@@ -1034,6 +1034,8 @@ NX.diffDraftCourses = function (current, cand, draftCourses) {
 
 NX.promoteDraft = async function (draft) {
   const { state, showXkResult, fetchSelectedCourses, fetchCandidateCourses, dropCourse, submitCourse, changeVolunteer, refreshSelected, renderPreviewTT } = NX;
+  if (state._adjustingVolunteer || state._promotingDraft) return showXkResult({ ok: false, msg: '正在调整志愿或提交草稿，请稍候' });
+  state._promotingDraft = true;
   const $ = state.$;
   const toast = $('nextthuxk-toast');
   const prog = (msg) => { if (toast) { toast.className = 'nx-toast'; toast.style.cssText = 'display:block;opacity:1;background:rgba(29,31,36,.82);backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%);color:#fff'; toast.textContent = msg; } };
@@ -1128,6 +1130,7 @@ NX.promoteDraft = async function (draft) {
     if (toSubmit.length) done.push('选入' + toSubmit.length);
     showXkResult({ ok: true, msg: '课表「' + draft.name + '」已提交（' + done.join('·') + '）！' });
   } catch (e) { showXkResult({ ok: false, msg: '提交出错（已执行部分不回滚）: ' + e.message }); }
+  finally { state._promotingDraft = false; }
 };
 
 // ─── 退选玻璃警告弹窗（用户令：每退一门课，大弹窗警告「xxx课即将退选，请确认！」
@@ -1154,6 +1157,52 @@ NX.confirmDrop = function (name, keyText) {
   });
 };
 
+// 按学期和教学班保存配比锁。只固定优化器的选项，仍允许用户手动改志愿。
+const lockPrefix = sem => NX.SP + 'volunteerLock:' + sem + ':';
+NX.isVolunteerLocked = c => !!NX.state.volunteerLocks?.has(NX.favoriteKey(c));
+
+NX.loadVolunteerLocks = async function () {
+  const { state } = NX;
+  const isCurrent = NX.semesterGuard();
+  const prefix = lockPrefix(state.SEM);
+  const local = NX.browser.storage.local;
+  try {
+    const keys = local.getKeys ? await local.getKeys() : Object.keys(await local.get(null));
+    if (isCurrent()) state.volunteerLocks = new Set(keys.filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length)));
+  } catch (err) {
+    if (isCurrent()) state.volunteerLocks = null;
+    console.warn(NX.TAG, '志愿锁定状态读取失败', err);
+  }
+};
+
+NX.volunteerLocksChanged = function (changes, area) {
+  const { state } = NX;
+  if (area !== 'local' || !state.SEM || !state.volunteerLocks) return;
+  const prefix = lockPrefix(state.SEM);
+  let changed = false;
+  for (const [key, change] of Object.entries(changes)) {
+    if (!key.startsWith(prefix)) continue;
+    const id = key.slice(prefix.length);
+    if (state.volunteerLocks.has(id) === !!change.newValue) continue;
+    if (change.newValue) state.volunteerLocks.add(id);
+    else state.volunteerLocks.delete(id);
+    changed = true;
+  }
+  if (changed) NX.renderVolunteerList();
+};
+
+NX.setVolunteerLock = async function (course, locked) {
+  const { state } = NX;
+  if (!state.SEM || state.semesterLoading || !state.volunteerLocks || state._adjustingVolunteer ||
+      !course?.selected || ![1, 2, 3].includes(NX.volunteerLevel(course))) return;
+  const isCurrent = NX.semesterGuard();
+  const key = lockPrefix(state.SEM) + NX.favoriteKey(course);
+  const local = NX.browser.storage.local;
+  if (locked) await local.set({ [key]: true });
+  else await local.remove(key);
+  if (isCurrent()) NX.volunteerLocksChanged({ [key]: { newValue: locked } }, 'local');
+};
+
 NX.canAdjustZy = function (code, seq, targetZy) {
   const { state, zyTypeOf, ZY_LIMITS } = NX;
   const { allCourses } = state;
@@ -1172,10 +1221,102 @@ NX.canAdjustZy = function (code, seq, targetZy) {
   return count < (limits[targetZy - 1]?.[1] || 0);
 };
 
+// 先填空位。若一、二志愿互换且均已满，先借用不限额的三志愿。
+NX.volunteerSteps = function (plan) {
+  const used = {};
+  for (const { flag, from } of plan.rows) {
+    used[flag] ||= [0, 0, 0, 0];
+    used[flag][from]++;
+  }
+  const pending = plan.changes.map(c => ({ ...c }));
+  const steps = [];
+  while (pending.length) {
+    const i = pending.findIndex(c => used[c.flag][c.to] < NX.ZY_LIMITS[c.flag][c.to - 1][1]);
+    const move = i < 0 ? pending.find(c => c.from !== 3) : pending.splice(i, 1)[0];
+    const to = i < 0 ? 3 : move.to;
+    steps.push({ ...move, to, temporary: i < 0 });
+    used[move.flag][move.from]--;
+    used[move.flag][to]++;
+    move.from = to;
+  }
+  return steps;
+};
+
+NX.applyVolunteerPlan = async function (plan, isCurrent) {
+  const { state, showXkResult } = NX;
+  if (!plan.changes.length || !isCurrent() || state.semesterLoading || state.isQueuePhase || state._adjustingVolunteer) return;
+  const lockWarning = '志愿锁定状态已变化，请核对最新配比';
+  if (!state.volunteerLocks || plan.changes.some(NX.isVolunteerLocked)) {
+    return showXkResult({ ok: false, msg: lockWarning });
+  }
+  if (state._promotingDraft) {
+    return showXkResult({ ok: false, msg: '请等待课程同步完成后再应用配比' });
+  }
+  const steps = NX.volunteerSteps(plan);
+  const lines = steps.map(s => NX.flagName(s.flag) + ' · ' + s.name + '（' + s.code + '-' + s.seq + '） ' +
+    s.from + ' → ' + s.to + ' 志愿' + (s.temporary ? '（临时腾位）' : ''));
+  if (!window.confirm('将向教务提交 ' + plan.changes.length + ' 门课的志愿调整，共 ' + steps.length + ' 步。\n\n' +
+    lines.join('\n') + '\n\n任何一步未获确认即停止，已提交的改动不会自动撤销。确认提交？')) return;
+
+  let done = 0;
+  let result;
+  state._adjustingVolunteer = true;
+  state._volunteerError = null;
+  state._lastAdjusted = null;
+  state._applyingPlan = '正在核对教务志愿…';
+  try {
+    NX.renderVolunteerList();
+    const keys = plan.changes.map(c => lockPrefix(state.SEM) + NX.favoriteKey(c));
+    const [selected, locks] = await Promise.all([
+      NX.fetchSelectedCourses({ authoritativeOnly: true }),
+      NX.browser.storage.local.get(keys),
+    ]);
+    if (!isCurrent()) return;
+    if (keys.some(k => locks[k])) throw new Error(lockWarning);
+    const byKey = new Map(selected.map(c => [NX.favoriteKey(c), c]));
+    if (byKey.size !== plan.rows.length || plan.rows.some(row => {
+      const c = byKey.get(NX.favoriteKey(row));
+      return !c || NX.zyTypeOf(c) !== row.flag || NX.volunteerLevel(c) !== row.from;
+    })) throw new Error('无法核对原志愿或教务数据已变化，请刷新后重新查看配比');
+    for (const step of steps) {
+      if (!isCurrent()) return;
+      if (!state.volunteerLocks || NX.isVolunteerLocked(step)) throw new Error(lockWarning);
+      if (state.isQueuePhase || state.semesterLoading) throw new Error('选课阶段已变化');
+      state._applyingPlan = '正在提交 ' + (done + 1) + '/' + steps.length + ' · ' + step.name + ' → ' + step.to + ' 志愿';
+      NX.renderVolunteerList();
+      const res = await NX.changeVolunteer(step.code, step.seq, step.to);
+      if (!res.ok) throw new Error(step.name + '：' + res.msg);
+      done++;
+    }
+    result = { ok: true, msg: '教务已确认 ' + plan.changes.length + ' 门课的志愿调整' };
+  } catch (e) {
+    const interim = steps.slice(0, done).find(s => s.temporary &&
+      !steps.slice(0, done).some(t => !t.temporary && NX.favoriteKey(t) === NX.favoriteKey(s)));
+    const warning = interim ? '。请核对「' + interim.name + '」，该课曾临时调至三志愿。' : '';
+    result = { ok: false, msg: '调整已停止，教务已确认 ' + done + '/' + steps.length + ' 步。' + e.message + warning };
+  } finally {
+    try {
+      if (isCurrent()) {
+        state._applyingPlan = '正在刷新已选志愿…';
+        NX.renderVolunteerList();
+        await NX.refreshSelected({ preservePreview: true, authoritativeOnly: true });
+      }
+    } catch (e) {
+      result = { ok: false, msg: '教务已确认 ' + done + '/' + steps.length + ' 步，刷新失败，请核对志愿' };
+    } finally {
+      state._applyingPlan = null;
+      state._adjustingVolunteer = false;
+      if (isCurrent() && result && !result.ok) state._volunteerError = { isCurrent, msg: result.msg };
+      NX.renderVolunteerList();
+      if (isCurrent() && result) showXkResult(result);
+    }
+  }
+};
+
 NX.handleVolunteerAdjustment = async function (button) {
   const { state, getCourse, canAdjustZy, showXkResult, changeVolunteer, refreshSelected } = NX;
   const { code, seq, currentZy, targetZy, semesterRevision } = button.dataset;
-  if (button.disabled || state._adjustingVolunteer || state.semesterLoading ||
+  if (button.disabled || state._adjustingVolunteer || state._promotingDraft || state.semesterLoading ||
       semesterRevision !== String(state.semesterRevision)) return;
   const course = getCourse(code, seq);
   const isCurrent = NX.semesterGuard();
@@ -1188,6 +1329,7 @@ NX.handleVolunteerAdjustment = async function (button) {
   const normSeq = NX.normSeq(course.seq || seq || '0');
   const flag = NX.zyTypeOf(course);
   state._adjustingVolunteer = true;
+  state._volunteerError = null;
   const adjustment = state._adjustingTarget = { code: course.code, seq: normSeq, targetZy: target, name: course.name || course.code, flag, isCurrent };
   state._lastAdjusted = null;
   if (state._lastAdjustedTimer) { clearTimeout(state._lastAdjustedTimer); state._lastAdjustedTimer = null; }

@@ -67,7 +67,7 @@ test('a second view cannot submit a concurrent or stale adjustment', async () =>
 test('switching away and back hides the pending adjustment and discards its late receipt', async () => {
   const NX = load();
   const state = NX.state;
-  const list = { dataset: {}, addEventListener() {} };
+  const list = { dataset: {}, addEventListener() {}, querySelector() { return null; } };
   const hint = {};
   state.SEM = 'first';
   state.rightTab = 'volunteer';
@@ -165,7 +165,7 @@ test('priority selections are read-only and filled slots remain disabled', () =>
 test('the volunteer board displays each rank with one applicant moved within the official track', () => {
   const NX = load();
   const state = NX.state;
-  const list = { dataset: {}, addEventListener() {} };
+  const list = { dataset: {}, addEventListener() {}, querySelector() { return null; } };
   state.rightTab = 'volunteer';
   state.$ = id => id === 'nx-volunteer-list' ? list : null;
   const course = state.allCourses[0];

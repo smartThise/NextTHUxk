@@ -552,7 +552,43 @@ NX.bindCardDelegation = function (el) {
   });
 };
 
-// ─── Timetable Preview ────────────────────────────────────────
+// ─── Volunteer Board ──────────────────────────────────────────
+
+NX.volunteerPlanHtml = function (plan, open) {
+  const { esc, formatJointProb: percent } = NX;
+  const { current, best, changes, missing, blocked } = plan;
+  const summary = '<span>全中概率 <strong>' + esc(percent(current)) + '</strong></span>';
+  let detail;
+  if (missing.length) {
+    detail = '以下课程缺少志愿或统计数据，暂时无法估算全部课程。请刷新后重试。<br>' +
+      missing.map(r => esc(r.name + '（' + r.code + '-' + r.seq + '）')).join('、');
+  } else if (plan.lockUnavailable) {
+    detail = '无法读取本地锁定状态，已暂停最优配比。请重新打开工作台。';
+  } else if (plan.overLimit) {
+    detail = NX.flagName(plan.overLimit) + '志愿数量超过当前名额限制，无法生成配比。请刷新并核对已选志愿。';
+  } else if (blocked) {
+    detail = esc(NX.flagName(blocked)) + '课程在可估算的志愿组合下都无法全部中签，建议保留当前排法。';
+  } else if (!changes.length) {
+    detail = plan.rows.some(r => r.locked)
+      ? '保持已锁定志愿不变时，当前排法已最优。'
+      : '当前排法已达到最高全中概率，无需调整。';
+  } else {
+    detail = changes.map(r =>
+      '<div class="nx-mix-row"><span>' + NX.flagName(r.flag) + ' · ' + esc(r.name) +
+      ' <small>' + esc(r.code + '-' + r.seq) + '</small></span>' +
+      '<span>' + r.from + ' 志愿 → ' + r.to + ' 志愿</span>' +
+      '<b>' + esc(percent(r.probs[r.from])) + ' → ' + esc(percent(r.probs[r.to])) + '</b></div>'
+    ).join('') +
+      '<div class="nx-mix-actions"><span>仅调整志愿，保留全部课程和课程属性。</span>' +
+      '<button type="button" class="nx-mix-apply"' + (NX.state._adjustingVolunteer ? ' disabled' : '') +
+      '>应用配比（' + changes.length + ' 门）</button></div>';
+  }
+  return '<details class="nx-mix"' + (open ? ' open' : '') + '>' +
+    '<summary>' + summary + '<span class="nx-mix-best">最优配比 <strong>' + esc(percent(best)) + '</strong></span>' +
+      '<span class="nx-mix-toggle">' + (missing.length ? missing.length + ' 门待确认' : changes.length ? '查看调整' : '查看详情') + '</span></summary>' +
+    '<div class="nx-mix-detail">' + detail +
+    '<div class="nx-mix-note">假设各门课独立抽签，按当前统计将各课中签率相乘。最优配比保留优先志愿和已锁定志愿，实际结果以教务为准。</div></div></details>';
+};
 
 NX.renderVolunteerList = function () {
   const { state, esc } = NX;
@@ -561,7 +597,9 @@ NX.renderVolunteerList = function () {
   const list = state.$('nx-volunteer-list');
   if (!list) return;
   const cntEl = state.$('nx-volunteer-count');
-  if (cntEl) cntEl.textContent = state.semesterLoading ? '' : '共 ' + courses.length + ' 门';
+  const lockedCount = state.isQueuePhase ? 0 : courses.filter(NX.isVolunteerLocked).length;
+  if (cntEl) cntEl.textContent = state.semesterLoading ? '' : '共 ' + courses.length + ' 门' +
+    (lockedCount ? ' · 已锁定 ' + lockedCount + ' 门' : '');
 
   const TIER_LABEL = { 1: '一志愿', 2: '二志愿', 3: '三志愿' };
   const busy = state._adjustingTarget?.isCurrent() ? state._adjustingTarget : null;
@@ -569,10 +607,16 @@ NX.renderVolunteerList = function () {
 
   const hint = state.$('nx-volunteer-hint');
   if (hint) {
-    if (busy) {
+    if (state._applyingPlan) {
+      hint.className = 'nx-volunteer-hint is-busy';
+      hint.innerHTML = '<span class="nx-vol-spin"></span><span>' + esc(state._applyingPlan) + '</span>';
+    } else if (busy) {
       hint.className = 'nx-volunteer-hint is-busy';
       hint.innerHTML = '<span class="nx-vol-spin"></span><span>正在提交教务：「' + esc(busy.name) + '」→ ' +
         esc(NX.flagName(busy.flag)) + TIER_LABEL[busy.targetZy] + '…</span>';
+    } else if (state._volunteerError?.isCurrent()) {
+      hint.className = 'nx-volunteer-hint is-error';
+      hint.textContent = state._volunteerError.msg;
     } else if (lastAdj) {
       hint.className = 'nx-volunteer-hint is-ok';
       hint.textContent = '✓ 教务已确认：「' + lastAdj.name + '」已调至 ' + NX.flagName(lastAdj.flag) + TIER_LABEL[lastAdj.toZy];
@@ -596,7 +640,21 @@ NX.renderVolunteerList = function () {
       const tierEl = state.$('nx-vol-tier-' + btn.dataset.hoverCat + '-' + btn.dataset.hoverTier);
       if (tierEl) tierEl.classList.toggle('is-occupant-highlight', on);
     };
-    list.addEventListener('click', ev => {
+    list.addEventListener('click', async ev => {
+      const lock = ev.target.closest('.nx-vol-lock');
+      if (lock) {
+        const c = NX.getCourse(lock.dataset.code, lock.dataset.seq);
+        if (lock.disabled || !c?.selected) return;
+        lock.disabled = true;
+        try {
+          await NX.setVolunteerLock(c, lock.getAttribute('aria-pressed') !== 'true');
+        } catch (err) {
+          NX.showXkResult({ ok: false, msg: '志愿锁定状态保存失败，请重试' });
+        } finally {
+          lock.disabled = false;
+        }
+        return;
+      }
       const chip = ev.target.closest('.nx-vol-chip[data-vol-cat]');
       if (chip) {
         const target = state.$('nx-vol-cat-' + chip.dataset.volCat);
@@ -627,7 +685,7 @@ NX.renderVolunteerList = function () {
     groups.get(zt).push(course);
   }
 
-  const levelOf = c => c.priorityVolunteer ? 0 : [1, 2, 3].includes(Number(c.zy)) ? Number(c.zy) : 4;
+  const levelOf = NX.volunteerLevel;
   const visibleCats = order.filter(flag => {
     const rows = groups.get(flag) || [];
     return rows.length > 0 || flag !== 'ty';
@@ -718,6 +776,16 @@ NX.renderVolunteerList = function () {
           content(showDot ? '<i class="nx-vol-open-dot"></i>' : '') + '</button>';
       }).join('');
       const priority = level === 0 ? estimate(0) : null;
+      const locked = NX.isVolunteerLocked(c);
+      const lockTitle = locked ? '解锁后，最优配比可调整此课' : '锁定后，最优配比将保留此课的志愿，仍可手动调整';
+      const lockHtml = state.isQueuePhase || level === 0 || level === 4 ? '' :
+        '<button type="button" class="nx-vol-lock" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') +
+        '" aria-pressed="' + locked + '" aria-label="锁定「' + esc(c.name || c.code) + '」的志愿" title="' +
+        (state.volunteerLocks ? lockTitle : '锁定状态读取失败，请重新打开工作台') + '"' +
+        (state._adjustingVolunteer || !state.volunteerLocks ? ' disabled' : '') + '>' +
+        '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">' +
+        '<rect x="2.75" y="7" width="10.5" height="7.5" rx="1.8"/><path d="M5 7V4.5a3 3 0 0 1 6 0' +
+        (locked ? 'V7' : '') + 'M8 10v1.5"/></svg>' + (locked ? '已锁定' : '锁定') + '</button>';
       const rightHtml = '<div class="nx-vol-seg-track" role="group" aria-label="' + esc((c.name || c.code) + ' · ' + type + ' · 三档估算') + '">' + segs + '</div>';
 
       return '<li class="nx-vol-row' + (isBusyRow ? ' is-submitting' : '') + (isAdjRow ? ' is-adjusted' : '') + '">' +
@@ -731,7 +799,7 @@ NX.renderVolunteerList = function () {
           '</div>' +
           '<small>' + info + '</small>' +
           (level === 0 ? '<small>当前优先志愿 · ' + (priority?.prob >= 0 ? priority.percentLabel : '—') + '</small>' : '') +
-        '</button>' + rightHtml +
+        '</button>' + lockHtml + rightHtml +
       '</li>';
     };
 
@@ -787,7 +855,14 @@ NX.renderVolunteerList = function () {
     );
   }
 
-  list.innerHTML = stripHtml + sections.join('');
+  const plan = state.isQueuePhase || state._applyingPlan ? null : NX.volunteerPlan(courses);
+  const overview = plan ? NX.volunteerPlanHtml(plan, list.querySelector('.nx-mix')?.open) : '';
+  list.innerHTML = overview + stripHtml + sections.join('');
+  const apply = list.querySelector('.nx-mix-apply');
+  if (apply) {
+    const isCurrent = NX.semesterGuard();
+    apply.addEventListener('click', () => NX.applyVolunteerPlan(plan, isCurrent));
+  }
 };
 
 NX.renderPreviewTT = function (courses, label) {

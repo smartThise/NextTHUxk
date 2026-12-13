@@ -168,6 +168,75 @@ NX.flagName = function (flag) {
   return flag === 'bx' ? '必修' : flag === 'xx' ? '限选' : flag === 'rx' ? '任选' : '体育';
 };
 
+NX.volunteerLevel = c => c.priorityVolunteer ? 0 : [1, 2, 3].includes(Number(c.zy)) ? Number(c.zy) : 4;
+
+NX.formatJointProb = function (p) {
+  if (p == null) return '—';
+  if (p > 0 && p < 0.0001) return '<0.01%';
+  if (p < 1 && p > 0.9999) return '>99.99%';
+  return Number((p * 100).toFixed(2)) + '%';
+};
+
+// 同类课程只共享一、二志愿名额。每种已用名额组合只保留概率乘积最大、
+// 同分时改动最少的排法。用对数累加，排除无统计和零概率的目标。
+function bestVolunteerGroup(rows, limits) {
+  const better = (a, b) => !b || (Math.abs(a.score - b.score) <= 1e-12
+    ? a.changes.length < b.changes.length : a.score > b.score);
+  let states = [{ first: 0, second: 0, score: 0, changes: [] }];
+  for (const row of rows) {
+    const next = new Map();
+    for (const prev of states) {
+      for (const to of row.ranks) {
+        const p = row.probs[to];
+        if (!(p > 0)) continue;
+        const first = prev.first + (to === 1);
+        const second = prev.second + (to === 2);
+        if (first > limits[0][1] || second > limits[1][1]) continue;
+        const key = first + ',' + second;
+        const score = prev.score + Math.log(p);
+        const changes = to === row.from ? prev.changes : [...prev.changes, { ...row, to }];
+        const candidate = { first, second, score, changes };
+        if (better(candidate, next.get(key))) next.set(key, candidate);
+      }
+    }
+    states = Array.from(next.values());
+  }
+  return states.reduce((best, s) => better(s, best) ? s : best, null);
+}
+
+NX.volunteerPlan = function (courses) {
+  const rows = courses.map(c => {
+    const flag = NX.zyTypeOf(c);
+    const from = NX.volunteerLevel(c);
+    const locked = NX.isVolunteerLocked(c);
+    // 锁定课仍占用本档名额，当前中签率也参与全中概率。
+    const ranks = from === 4 ? [] : from === 0 || locked ? [from] : [1, 2, 3];
+    const probs = {};
+    for (const rank of ranks) {
+      probs[rank] = NX.calcProb(c, flag, rank, from).prob;
+    }
+    return { code: c.code, seq: c.seq || '0', name: c.name || c.code, flag, from, locked, ranks, probs };
+  });
+  const missing = rows.filter(r => !(r.probs[r.from] >= 0));
+  if (!rows.length || missing.length) return { rows, missing, current: null, best: null, changes: [] };
+  const current = rows.reduce((p, r) => p * r.probs[r.from], 1);
+  if (!NX.state.volunteerLocks) return { rows, missing, current, best: null, changes: [], lockUnavailable: true };
+  const changes = [];
+  let score = 0;
+  for (const [flag, limits] of Object.entries(NX.ZY_LIMITS)) {
+    const group = rows.filter(r => r.flag === flag);
+    if (limits.some(([rank, max]) => group.filter(r => r.from === rank).length > max)) {
+      return { rows, missing, current, best: null, changes: [], overLimit: flag };
+    }
+    const best = bestVolunteerGroup(group, limits);
+    // 任一组无法全中时，全局乘积必为零，不为同分方案改动志愿。
+    if (!best) return { rows, missing, current, best: 0, changes: [], blocked: flag };
+    score += best.score;
+    changes.push(...best.changes);
+  }
+  return { rows, missing, current, best: changes.length ? Math.exp(score) : current, changes };
+};
+
 NX.probBg = function (color) {
   if (color === '#137347') return 'rgba(22,163,74,.10)';
   if (color === '#9a5b08') return 'rgba(217,119,6,.11)';
