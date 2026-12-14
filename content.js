@@ -11,7 +11,7 @@ if (!/zhjwxk|zhjw\.cic|webvpn/.test(location.hostname)) return;
 const { browser: _browser, TAG, DATA_VER, store, state, baseFlag,
   launch: _origLaunch, fetchTrainingPlan, fetchCourseCatalog, fetchVolunteer,
   fetchSelectedCourses, fetchQueueData, fetchCandidateCourses,
-  mergeStaticData, resolveCourseZy, renderCourses, renderPlan,
+  mergeStaticData, renderCourses, renderPlan,
   renderPreviewTT, renderStageCart, renderDrafts, filterCourses,
   renderPlanView, refreshSelected, showXkResult, volNeedsRefresh,
   checkUpdate } = NX;
@@ -75,14 +75,15 @@ const HTML = `
     </div>
   </div>
   <div class="nx-zy-modal-mask" id="nextthuxk-zy-modal">
-    <div class="nx-zy-modal">
+    <div class="nx-zy-modal" role="dialog" aria-modal="true" aria-labelledby="nx-mark-title">
       <div class="nx-zy-modal-head">
-        <div class="nx-zy-modal-title">志愿信息确认</div>
-        <button class="nx-modal-close" id="nextthuxk-zy-modal-close">✕</button>
+        <div class="nx-zy-modal-title" id="nx-mark-title">本地标注志愿</div>
+        <button type="button" class="nx-modal-close" id="nextthuxk-zy-modal-close" aria-label="取消标注">✕</button>
       </div>
       <div class="nx-zy-modal-body" id="nextthuxk-zy-modal-body"></div>
       <div class="nx-zy-modal-foot">
-        <button class="nx-zy-ok" id="nextthuxk-zy-modal-ok">确认</button>
+        <span role="status" id="nx-mark-status"></span>
+        <button type="button" class="nx-zy-ok" id="nextthuxk-zy-modal-ok">保存到本机</button>
       </div>
     </div>
   </div>
@@ -212,6 +213,7 @@ const HTML = `
               <div class="nx-pv-bar">
                 <div class="nx-pv-bar-left">
                   <span class="nx-conflict-pill is-ok" id="nx-pv-conflict-pill">无时间冲突</span>
+                  <button type="button" class="nx-stage-btn" id="nx-pv-mark" style="display:none">本地标注志愿</button>
                   <button class="nx-stage-btn" id="nextthuxk-preview-reset" style="display:none">返回当前已选</button>
                 </div>
                 <div class="nx-pv-bar-right">
@@ -228,6 +230,7 @@ const HTML = `
             <div class="nx-panel-card">
               <div class="nx-vol-head">
                 <div class="nx-sec-title" style="margin:0">已选志愿 <span class="nx-stage-sub" id="nx-volunteer-count"></span></div>
+                <button type="button" class="nx-stage-btn" id="nx-vol-mark" style="display:none">本地标注志愿</button>
                 <span class="nx-vol-head-tip">百分比为预选估算 · 悬停「满」查看占位课</span>
               </div>
               <p class="nx-volunteer-hint" id="nx-volunteer-hint" role="status" aria-live="polite"></p>
@@ -541,10 +544,11 @@ NX.launch = async function launch() {
     await NX.knoteLoad().catch(e => console.warn(TAG, 'knote:', e));   // 课表时间持久缓存先于首渲
     if (!isCurrent()) return;
     state.allCourses = pool;
-    state.semesterLoading = false;
-
     NX.rebuildCourseMap();   // code+seq → course 索引，渲染/查询统一 O(1)
     NX.applyLevelMap(pool);  // 池行类型补齐（必修/限选 chip + 提交选课 flag 用）
+    await NX.loadVolunteerMarks(pool);
+    if (!isCurrent()) return;
+    state.semesterLoading = false;
     // 课余量/排队：池内按需 API 同步（xkqkSearch 1 + kylSearch 逐门 + 批量排队 1，
     // 替代旧 320 页整库硬爬）；搜索结果余量由 kkxxSearch 行自带。
     // 非阻塞（OneTHU commitCore 语义：UI 先上屏，数据后到回填）——队列接口
@@ -822,6 +826,7 @@ NX.refreshFavoriteControls = function () {
     btn.textContent = saved ? '★ 已收藏' : '☆ 收藏';
   });
 };
+$('nx-pv-mark').onclick = $('nx-vol-mark').onclick = NX.showVolunteerMarks;
 $('nextthuxk-launch').onclick = NX.launch;
 $('nextthuxk-exit').onclick = () => toggle(false);
 
