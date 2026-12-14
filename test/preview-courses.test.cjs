@@ -10,7 +10,7 @@ function load(rows = []) {
     window: {},
     chrome: { runtime: { getManifest: () => ({ version: 'test' }) } },
     DOMParser: class { parseFromString() { return { querySelectorAll: () => rows }; } },
-    console: { log() {} },
+    console: { log() {}, warn() {} },
   });
   for (const file of ['config', 'data', 'probability', 'state', 'render']) {
     vm.runInContext(readFileSync(join(__dirname, '../src', file + '.js'), 'utf8'), ctx);
@@ -269,16 +269,177 @@ test('draft migration keeps optional priority zero and serializes unknown as nul
   assert.equal(NX.normalizeDraftRanks(courses), false);
 });
 
+function markFixture() {
+  const { NX, target } = load();
+  const a = { ...course('A', '一', '200,20,40'), selected: true, zy: null };
+  const pe = { ...course('PE', '二', ''), typeCode: 'ty', selected: true, zy: null, volSports: '60,50,5' };
+  const rx = { ...course('R', '三', ''), typeCode: '007', selected: true, zy: null, volOptional: '(125)0,0,1' };
+  Object.assign(NX.state, { SEM: 'S1', allCourses: [a, pe, rx], semesterLoading: false });
+  const storage = {};
+  NX.browser.storage = { local: {
+    get: async keys => Object.fromEntries(keys.filter(k => k in storage).map(k => [k, storage[k]])),
+    set: async edits => Object.assign(storage, edits),
+  } };
+  NX.fetchFormSubmit = NX.changeVolunteer = NX.submitCourse = () => assert.fail('must never submit');
+  return { NX, target, a, pe, rx, storage };
+}
+
 test('queue fallback never fabricates third choice or promotes unconfirmed cached zero', async () => {
-  const { NX } = load();
+  const { NX, storage } = markFixture();
   NX.state.isQueuePhase = true;
-  NX.fetchLevelTable = async () => ({});
-  const cache = { x_1: { zy: 3, confirmed: false }, y_1: { zy: 0, typeCode: '007', confirmed: false } };
+  storage.nextthuxk_zyCache = { x_1: { zy: 3, confirmed: false }, y_1: { zy: 0, typeCode: '007', confirmed: false },
+    z_1: { zy: 1, confirmed: true } };
   const rows = ['x', 'y', 'z', 'unselected'].map(code => ({ code, seq: '1' }));
   await NX.resolveCourseZy(rows, { x_1: { zy: null }, y_1: { zy: null },
-    z_1: { zy: 0, typeCode: '007', priorityVolunteer: true } }, cache);
+    z_1: { zy: 0, typeCode: '007', priorityVolunteer: true } });
   assert.deepEqual(rows.map(c => c.zy), [null, null, 0, null]);
-  assert.deepEqual([cache.x_1.zy, cache.y_1.zy, cache.z_1.zy], [null, null, 0]);
+  assert.ok(rows.every(c => !NX.canMarkVolunteer(c)));
+  NX.state.isQueuePhase = false;
+  await NX.resolveCourseZy(rows, { z_1: { zy: null } });
+  assert.equal(NX.officialRank(rows[2]), null);
+  assert.equal(NX.localVolunteerRank(rows[2]), null);
+});
+
+test('local ranks give read-only estimates on the calendar, cards and board, never in drafts or optimizer', async () => {
+  const { NX, target, a, pe, rx } = markFixture();
+  const board = { dataset: {}, addEventListener() {}, querySelector: () => null };
+  const button = { style: {} };
+  Object.assign(NX.state, { rightTab: 'volunteer',
+    $: id => ({ 'nx-volunteer-list': board, 'nx-pv-mark': button, 'nextthuxk-preview-tt': target })[id] });
+  NX.renderPreviewTT([a, pe, rx], '当前已选');
+  assert.match(target.innerHTML, /待标注志愿/);
+  assert.match(button.textContent, /0\/3/);
+  assert.match(board.innerHTML, /全中估算[^<]*<strong>—/);
+  await NX.saveVolunteerMarks([{ course: a, rank: 1 }, { course: pe, rank: 2 }, { course: rx, rank: 0 }]);
+  NX.renderPreviewTT([a, pe, rx], '当前已选');
+  assert.match(button.textContent, /3\/3/);
+  assert.match(target.innerHTML, /50% · 本地1/);
+  assert.match(target.innerHTML, /80% · 本地2/);
+  assert.match(target.innerHTML, /80% · 本地优先/);
+  assert.match(board.innerHTML, /全中估算[^<]*<strong>40%/);
+  assert.match(board.innerHTML, /本地标注 · 二志愿 · 80%/);
+  assert.doesNotMatch(board.innerHTML + target.innerHTML, /data-target-zy|nx-mix-apply/);
+  const p = NX.selectedProbMeta({ ...a, seq: '1', zy: 3, selected: false });
+  assert.equal(p.zy, 1);
+  assert.equal(p.prob, 0.5);
+  assert.match(NX.fullProbGrid(a, p.flag, p.zy, p.local), /50%<small class="nx-pm-marker">本地/);
+  assert.doesNotMatch(NX.volunteerControlsHtml(a), /nx-vol-btn|data-target-zy/);
+  assert.equal(NX.volunteerPlan([a, rx]).current, null);
+  for (const c of [a, pe, rx]) {
+    assert.equal(NX.officialRank(c), null);
+    assert.equal(NX.draftChoice(c).zy, null);
+    assert.equal(NX.canAdjustZy(c, 3), false);
+  }
+  NX.renderPreviewTT([a], '暂存区预览');
+  assert.equal(button.style.display, 'none');
+});
+
+test('marks reload by semester, type and normalized section and yield to official ranks', async () => {
+  const { NX, a, pe, storage } = markFixture();
+  await NX.saveVolunteerMarks([{ course: a, rank: 1 }, { course: pe, rank: 2 }]);
+  assert.deepEqual(Object.keys(storage).sort(), ['nextthuxk_volunteerMark:S1:bx:A_1', 'nextthuxk_volunteerMark:S1:ty:PE_1']);
+  assert.equal(NX.localVolunteerRank({ ...a, seq: '02' }), null);
+  assert.equal(NX.localVolunteerRank({ ...a, typeCode: '008' }), null);
+  assert.equal(NX.localVolunteerRank({ ...a, selected: false }), null);
+  assert.equal(NX.localVolunteerRank({ ...a, isCandidate: true }), null);
+  NX.state.isQueuePhase = true;
+  assert.equal(NX.localVolunteerRank(a), null);
+  NX.state.isQueuePhase = false;
+  for (const sem of ['S2', 'S1']) {
+    NX.setSemester(sem);
+    await NX.loadVolunteerMarks([a, pe]);
+    assert.equal(NX.localVolunteerRank(a), null);
+    NX.state.semesterLoading = false;
+    assert.equal(NX.localVolunteerRank({ ...a, seq: '1' }), sem === 'S1' ? 1 : null);
+  }
+  await NX.resolveCourseZy([a], { A_1: { zy: 2, typeCode: '006' } });
+  assert.equal(NX.localVolunteerRank(a), null);
+  assert.equal(NX.selectedProbMeta(a).zy, 2);
+  assert.equal(NX.selectedProbMeta(a).prob, 0);
+  await assert.rejects(NX.saveVolunteerMarks([{ course: a, rank: 1 }]));
+  await NX.resolveCourseZy([a], { A_1: { zy: 0, typeCode: '007', priorityVolunteer: true } });
+  assert.equal(NX.selectedProbMeta(a).zy, 0);
+  assert.equal(NX.canMarkVolunteer(a), false);
+});
+
+test('missing statistics stay unknown, only optional courses allow priority, stale and failed writes have no effect', async () => {
+  const { NX, a, rx, storage } = markFixture();
+  a.volRequired = '250';
+  await NX.saveVolunteerMarks([{ course: a, rank: 1 }]);
+  assert.equal(NX.selectedProbMeta(a).prob, -1);
+  assert.match(NX.volunteerMarkRow(a, 0), /1志愿<\/span><strong[^>]*>—/);
+  assert.doesNotMatch(NX.volunteerMarkRow(a, 0), /data-rank="0"/);
+  assert.match(NX.volunteerMarkRow(rx, 1), /data-rank="0"/);
+  for (const rank of [0, -1, 4, '2', undefined]) await assert.rejects(NX.saveVolunteerMarks([{ course: a, rank }]));
+  await assert.rejects(NX.saveVolunteerMarks([{ course: { ...a }, rank: 3 }]));
+  NX.browser.storage.local.set = async () => { throw new Error('full'); };
+  await assert.rejects(NX.saveVolunteerMarks([{ course: a, rank: 3 }]));
+  assert.equal(NX.localVolunteerRank(a), 1);
+  const oldData = { ...storage };
+  let release;
+  NX.browser.storage.local.get = () => new Promise(resolve => { release = resolve; });
+  const pending = NX.loadVolunteerMarks([a]);
+  NX.setSemester('S2');
+  release(oldData);
+  await pending;
+  assert.equal(Object.keys(NX.state.volunteerMarks).length, 0);
+});
+
+test('an in-flight refresh cannot clobber a newer local mark or mix semesters', async () => {
+  const { NX, pe } = markFixture();
+  Object.assign(pe, { typeCode: '', typeLabel: '', attr: '体育' });
+  let finishRead, finishWrite;
+  NX.browser.storage.local.get = () => new Promise(resolve => { finishRead = resolve; });
+  const reading = NX.loadVolunteerMarks([pe]);
+  await NX.saveVolunteerMarks([{ course: pe, rank: 2 }]);
+  finishRead({});
+  await reading;
+  assert.equal(NX.selectedProbMeta(pe).prob, 0.8);
+  NX.browser.storage.local.set = () => new Promise(resolve => { finishWrite = resolve; });
+  const saving = NX.saveVolunteerMarks([{ course: pe, rank: 3 }]);
+  NX.setSemester('S2');
+  finishWrite();
+  await saving;
+  assert.equal(Object.keys(NX.state.volunteerMarks).length, 0);
+});
+
+test('editing is staged until save and toggling the same rank clears it without changing other courses', async () => {
+  const { NX, a, pe, rx, storage } = markFixture();
+  rx.zy = 3;
+  pe.name = '<em>PE</em>';
+  const body = { querySelector: () => null };
+  const save = {}, close = {}, mask = { classList: { add() {}, remove() {} } };
+  const dom = { 'nextthuxk-zy-modal': mask, 'nextthuxk-zy-modal-body': body, 'nextthuxk-zy-modal-ok': save,
+    'nextthuxk-zy-modal-close': close, 'nx-mark-status': {} };
+  NX.state.$ = id => dom[id];
+  let refreshes = 0;
+  NX.refreshPreviewTT = () => { refreshes++; };
+  NX.filterCourses = () => {};
+  const pick = (index, rank) => {
+    const button = { dataset: { index, rank }, parentElement: { children: [] } };
+    body.onclick({ target: { closest: () => button } });
+  };
+  NX.showVolunteerMarks();
+  assert.equal(save.disabled, true);
+  assert.match(body.innerHTML, /&lt;em&gt;PE/);
+  assert.doesNotMatch(body.innerHTML, /课程R|nx-vol-btn|data-target-zy/);
+  pick(0, 1);
+  close.onclick();
+  assert.equal(Object.keys(storage).length, 0);
+  NX.showVolunteerMarks();
+  pick(0, 1);
+  pick(1, 2);
+  await save.onclick();
+  assert.equal(NX.localVolunteerRank(a), 1);
+  assert.equal(NX.localVolunteerRank(pe), 2);
+  NX.showVolunteerMarks();
+  assert.match(body.innerHTML, /data-rank="1" aria-pressed="true"/);
+  pick(0, 1);
+  await save.onclick();
+  await NX.loadVolunteerMarks([a, pe]);
+  assert.equal(NX.localVolunteerRank(a), null);
+  assert.equal(NX.localVolunteerRank(pe), 2);
+  assert.equal(refreshes, 2);
 });
 
 test('unknown and priority never send an adjustment or a new registration', async () => {
