@@ -22,32 +22,26 @@ var NX = NX || {};
   const DETAIL_TTL = 10 * 60 * 1000;     // 正文内存缓存
 
   // ─── 归一化 ────────────────────────────────────────────────
-  // 课程名：NFKC 折叠全角、去所有空白、小写拉丁。保留括号（是课名的一部分）
-  function normName(s) {
-    return String(s || '')
-      .normalize('NFKC')
-      .replace(/[\s\u00a0\u3000]+/g, '')
-      .toLowerCase();
+  // 与选课社区 normalize.py 一致，保留课名大小写、语种、序号和完整教师名。
+  function normParens(s) {
+    return String(s || '').replace(/（/g, '(').replace(/）/g, ')');
   }
-  // 教师：拆分成名字 token 集合（多教师顺序无关、分隔符差异无关）
-  function normTeacherTokens(s) {
-    return String(s || '')
-      .normalize('NFKC')
-      .split(/[,，、;；/\s]+/)
-      .map(x => x.trim())
-      .filter(Boolean);
+
+  function reviewKey(name, teacher) {
+    const course = normParens(name).replace(/\s+/g, '');
+    const instructor = normParens(teacher).trim();
+    if (!course || !instructor || /^(待定|未定|待安排|待聘|暂无|[-—/]+)$/.test(instructor)) return null;
+    return course + '\u0001' + instructor;
   }
-  const tKey = (tokens) => tokens.slice().sort().join('\u0002');
 
   // ─── 状态 ──────────────────────────────────────────────────
   const S = {
     ready: false,
     failed: false,
     loadingPromise: null,
-    entries: [],            // [{kcm,jsm,kkdw,sqid,tid,count,avg,nt:[tokens]}]
+    entries: [],            // [{kcm,jsm,kkdw,sqid,tid,count,avg}]
     bySqid: new Map(),
-    byNameT: new Map(),     // norm(name)+\u0001+tKey -> [entries]
-    byName: new Map(),      // norm(name) -> [entries]
+    byNameT: new Map(),     // 课名 + 教师 → 唯一条目，多个 sqid 共用同一键时记为 null
     detailCache: new Map(), // sqid -> {ts, data}
     stats: null,
   };
@@ -69,28 +63,19 @@ var NX = NX || {};
     return { v: IDX_VER, ts: Date.now(), courses: out };
   }
 
-  function push(map, k, v) {
-    let a = map.get(k);
-    if (!a) { a = []; map.set(k, a); }
-    a.push(v);
-  }
-
   function buildMaps(idx) {
     const entries = [];
     const bySqid = new Map();
     const byNameT = new Map();
-    const byName = new Map();
     for (const sqid in idx.courses) {
       const e = idx.courses[sqid];
-      e.nt = normTeacherTokens(e.jsm);
       entries.push(e);
       bySqid.set(String(sqid), e);
-      const nk = normName(e.kcm);
-      push(byNameT, nk + '\u0001' + tKey(e.nt), e);
-      push(byName, nk, e);
+      const key = reviewKey(e.kcm, e.jsm);
+      if (key) byNameT.set(key, byNameT.has(key) ? null : e);
     }
     if (!entries.length) throw new Error('点评索引为空');
-    S.entries = entries; S.bySqid = bySqid; S.byNameT = byNameT; S.byName = byName;
+    S.entries = entries; S.bySqid = bySqid; S.byNameT = byNameT;
     S.ready = true;
   }
 
@@ -147,84 +132,31 @@ var NX = NX || {};
     if (NX.state.$) NX.filterCourses();
   }
 
-  // ─── 匹配（三级降级）───────────────────────────────────────
-  // 返回 entry | null；结果记入 stats 供调试
+  // ─── 仅关联课名和教师均一致的唯一条目 ────────────────────
   NX.tbMatch = function (c) {
     if (!S.ready) return null;
-    const nk = normName(c.name);
-    const ct = normTeacherTokens(c.teacher);
-    const ctk = tKey(ct);
-
-    // T1: 名 + 师 全精确
-    const hit = S.byNameT.get(nk + '\u0001' + ctk);
-    if (hit && hit.length === 1) { bump('t1'); return hit[0]; }
-
-    // T2: 同名桶内教师 token 相交（或任一方无教师信息 → 中信度匹配）
-    const bucket = S.byName.get(nk);
-    if (bucket) {
-      if (bucket.length === 1) {
-        const e = bucket[0];
-        const disjoint = ct.length && e.nt.length && !ct.some(t => e.nt.includes(t));
-        if (!disjoint) { bump('t2'); return e; }
-      } else {
-        let best = null, bestScore = -1;
-        for (const e of bucket) {
-          const inter = ct.filter(t => e.nt.includes(t)).length;
-          let score;
-          if (ct.length && e.nt.length) score = inter > 0 ? 10 + inter : -1;
-          else score = 5;
-          if (score < 0) continue;
-          score += Math.min(e.count, 10) * 0.01;   // 同分位取更热门的
-          if (score > bestScore) { bestScore = score; best = e; }
-        }
-        if (best) { bump('t2'); return best; }
-      }
-    }
-
-    // T3: 命名漂移兜底——去「(英)/荣誉/尾缀序号」再试一次；必须过教师核对
-    // （否则 "微积分A(1)(英)(SMITH)" 会错吸到 "(王晓峰)" 班的评价）
-    const nkStripped = nk.replace(/\((?:英|中文)\)|（(?:英|中文)）|荣誉|\(\d+\)$/, '');
-    if (nkStripped && nkStripped !== nk) {
-      const b2 = S.byName.get(nkStripped);
-      if (b2 && b2.length === 1) {
-        const e0 = b2[0];
-        const okTeacher = !ct.length || !e0.nt.length || ct.some(t => e0.nt.includes(t));
-        if (okTeacher) { bump('t3'); return e0; }
-      }
-    }
-
-    bump('miss');
-    return null;
-
-    function bump(k) {
-      if (!S.stats) S.stats = {};
-      S.stats[k] = (S.stats[k] || 0) + 1;
-    }
+    return S.byNameT.get(reviewKey(c.name, c.teacher)) || null;
   };
 
-  // 批量挂载：给每门课附 c._tbRef（含 AI 用 snippet），返回统计
-  // 每次调用重置 stats——匹配统计只反映本次运行，避免多轮挂载累加误读
+  // 课程信息可能在目录刷新后改变，旧点评和节选不能留给另一门课。
+  function attachReview(c) {
+    const e = NX.tbMatch(c);
+    if (!e || c._tbRef?.sqid !== e.sqid) delete c._tbSnip;
+    if (e) c._tbRef = e;
+    else delete c._tbRef;
+    return e;
+  }
+
   NX.tbAttach = function (list) {
     if (!S.ready || !Array.isArray(list)) return { matched: 0, total: list ? list.length : 0 };
     let matched = 0;
-    S.stats = {};
     for (const c of list) {
       try {
-        const e = NX.tbMatch(c);
-        if (e) {
-          c._tbRef = e;
-          matched++;
-          if (!c._tbSnip) {
-            // AI 参考节选在正文拉取时才补全；这里先置空占位
-            c._tbSnip = '';
-          }
-        } else if (c._tbRef) { delete c._tbRef; delete c._tbSnip; }
+        if (attachReview(c)) matched++;
       } catch (err) { /* 单课失败不影响其余 */ }
     }
-    S.stats = S.stats || {};
-    S.stats.total = list.length;
-    S.stats.matched = matched;
-    return { matched, total: list.length };
+    S.stats = { matched, total: list.length };
+    return S.stats;
   };
 
   // ─── 点评正文（实时拉取 + 短缓存） ────────────────────────
@@ -286,15 +218,16 @@ var NX = NX || {};
     const titleEl = $('nextthuxk-modal-title');
     const body = $('nextthuxk-modal-body');
     if (!mask || !body) return;
-    const c = NX.getCourse ? NX.getCourse(code, seq) : (state.allCourses || []).find(x => x.code === code && NX.normSeq(x.seq || '0') === NX.normSeq(seq || '0'));
+    // 收藏、搜索和课程池可能持有不同对象，弹窗优先核对实际显示徽章的行。
+    const sameSection = x => x.code === code && NX.normSeq(x.seq) === NX.normSeq(seq);
+    const c = state.renderList?.find(sameSection) || NX.getCourse?.(code, seq) || state.allCourses?.find(sameSection);
     if (!c) return;
     titleEl.textContent = c.name + ' · 社区点评';
     body.innerHTML = '<div class="nx-modal-loading"><span class="nx-spin"></span> 正在加载点评…</div>';
     mask.classList.add('show');
 
     try { await NX.tbEnsureIndex(); } catch (e) {}
-    let e = c._tbRef || null;
-    try { if (!e && S.ready) e = NX.tbMatch(c); } catch (err) {}
+    const e = attachReview(c);
 
     const headBits = [];
     if (e && e.count) {
@@ -302,8 +235,10 @@ var NX = NX || {};
         '<span class="nx-tb-avg">' + Number(e.avg).toFixed(1) + '</span>' +
         '<span class="nx-tb-starsline"><span class="nx-tb-stars">' + NX.tbStars(e.avg) + '</span>' +
         '<span class="nx-tb-cnt">' + e.count + ' 条点评' + (e.kkdw ? ' · ' + esc(e.kkdw) : '') + '</span></span></div>');
-    } else {
+    } else if (e) {
       headBits.push('<div class="nx-tb-head nx-tb-empty">这门课在 THU选课社区还没有点评</div>');
+    } else {
+      headBits.push('<div class="nx-tb-head nx-tb-empty">未能匹配到该教学班的社区点评</div>');
     }
     headBits.push('<div class="nx-tb-actions-row">' +
       '<a class="nx-tb-link" href="' + esc(NX.tbCourseUrl(e, c)) + '" target="_blank" rel="noopener noreferrer">查看课程页 ↗</a>' +

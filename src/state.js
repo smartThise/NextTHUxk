@@ -59,7 +59,7 @@ NX.loadFavoriteDetails = async function (courses, retryKey) {
       for (const row of rows) {
         const saved = state.favorites.get(NX.favoriteKey(row));
         if (!row.attr) row.attr = saved.attr;
-        if (!row.teacherId) row.teacherId = saved.teacherId;
+        if (!row.teacherId && row.teacher && row.teacher === saved.teacher) row.teacherId = saved.teacherId;
       }
       if (NX.mergeServerRows(rows)) NX.rebuildCourseMap();
       for (const row of rows) {
