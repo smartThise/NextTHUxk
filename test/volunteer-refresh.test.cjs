@@ -115,6 +115,8 @@ test('a selected-list refresh from an old semester cannot replace current candid
   const NX = load();
   const state = NX.state;
   state.SEM = 'first';
+  NX.store = { get: async () => ({}) };
+  NX.fetchLevelTable = async () => ({});
   let finishCandidates, started;
   const readStarted = new Promise(resolve => { started = resolve; });
   NX.fetchSelectedCourses = async () => [];

@@ -497,7 +497,10 @@ NX.bindCardDelegation = function (el) {
       const origText = btn.textContent;
       btn.disabled = true; btn.textContent = '提交中…';
       submitCourse(btn.dataset.code, btn.dataset.seq, zy, flag)
-        .then(res => { showXkResult(res); return res.ok ? refreshSelected() : null; })
+        .then(res => {
+          showXkResult(res);
+          if (res.ok) return refreshSelected({ changedCourse: btn.dataset, expected: res.msg === '已加入候补队列' ? 'candidate' : 'selected' });
+        })
         .catch(err => showXkResult({ ok: false, msg: err.message }))
         .finally(() => { btn.disabled = false; btn.textContent = origText; });
     } else if (cls.contains('nx-drop-btn')) {
@@ -521,7 +524,7 @@ NX.bindCardDelegation = function (el) {
               if (NX.state.candidateCourses) NX.state.candidateCourses = NX.state.candidateCourses.filter(x => !(x.code === code && NX.normSeq(x.seq || '0') === NX.normSeq(seq || '0')));
               try { NX.filterCourses(); } catch (e) { console.warn(NX.TAG, 're-render after drop:', e); }
             }
-            return res.ok ? refreshSelected() : null;
+            return res.ok ? refreshSelected({ changedCourse: { code, seq }, expected: 'removed' }) : null;
           })
           .catch(err => showXkResult({ ok: false, msg: err.message }))
           .finally(() => { btn.disabled = false; btn.textContent = origText; });
@@ -788,6 +791,11 @@ NX.renderVolunteerList = function () {
   }
 
   list.innerHTML = stripHtml + sections.join('');
+};
+
+NX.refreshPreviewTT = function () {
+  const label = NX.state.$('nextthuxk-preview-info')?.textContent || '当前已选';
+  NX.renderPreviewTT(NX.getPreviewCourses(), label);
 };
 
 NX.renderPreviewTT = function (courses, label) {

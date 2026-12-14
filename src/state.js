@@ -470,7 +470,14 @@ NX.getPreviewCourses = function () {
     // 候选只属于已选视图；版本号带上候选数（队列同步回刷不再吃掉候选块）。
     // 行经 previewJoinRows 与目录行 join（外校课时间在目录行说明列）
     const v = (NX.state.selVersion || 0) + '|' + (NX.state.candidateCourses || []).length + '|' + (NX.state.poolVersion || 0);
-    if (NX._selCacheV !== v) { NX._selCache = NX.previewJoinRows(allCourses.filter(c => c.selected).concat(NX.state.candidateCourses || [])); NX._selCacheV = v; }
+    if (NX._selCacheV !== v) {
+      const selected = allCourses.filter(c => c.selected);
+      const key = c => c.code + '_' + NX.normSeq(c.seq);
+      const keys = new Set(selected.map(key));
+      const waiting = (NX.state.candidateCourses || []).filter(c => !keys.has(key(c)));
+      NX._selCache = NX.previewJoinRows(selected.concat(waiting));
+      NX._selCacheV = v;
+    }
     return NX._selCache;
   }
   if (previewMode === 'stage') return NX.previewJoinRows(stageCart);
@@ -709,42 +716,65 @@ NX.resolveCourseZy = async function (courses, selMap, zyCache) {
   return cacheUpdated;
 };
 
-NX.refreshSelected = async function ({ preservePreview = false, authoritativeOnly = false } = {}) {
+// 连续选退时按成功回执的顺序核对，防止较慢的旧列表覆盖新状态。
+NX.refreshSelected = function (options) {
+  const guard = NX.semesterGuard();
+  const run = () => guard() && NX.readSelectionAfterChange(options);
+  const pending = NX._selectionRefresh;
+  const next = pending ? pending.then(run, run) : Promise.resolve(run());
+  NX._selectionRefresh = next;
+  const clear = () => { if (NX._selectionRefresh === next) NX._selectionRefresh = null; };
+  next.then(clear, clear);
+  return next;
+};
+
+NX.readSelectionAfterChange = async function ({ preservePreview = false, authoritativeOnly = false, changedCourse, expected } = {}) {
   const { state, store, fetchSelectedCourses, fetchCandidateCourses, resolveCourseZy, filterCourses, renderPreviewTT } = NX;
-  const { allCourses } = state;
-  const isCurrent = NX.semesterGuard();
+  const { allCourses, SEM } = state;
+  const guard = NX.semesterGuard();
+  const isCurrent = () => guard() && allCourses === state.allCourses;
   // 选退课/退队后整体课表必变，弃缓存重拉正源（#46）
   if (!authoritativeOnly && NX.invalidateWholeTT) NX.invalidateWholeTT();
-  const selected = await fetchSelectedCourses({ authoritativeOnly });
-  if (!isCurrent()) return;
-  // 调志愿不会移除课程。若只读到空页（会话或网络错误），沿用上次已选数据。
-  if (!authoritativeOnly || selected.length) {
-    const selMap = {};
-    if (authoritativeOnly) {
-      allCourses.filter(c => c.selected).forEach(c => { selMap[c.code + '_' + NX.normSeq(c.seq)] = c; });
-    }
-    selected.forEach(s => { selMap[s.code + '_' + NX.normSeq(s.seq)] = s; });
-    // 类型源失效重拉（学期内教务可能调整类型标记；1 请求）
-    if (NX.fetchLevelTable) {
-      const levelMap = await NX.fetchLevelTable().catch(() => state.levelMap || {});
+  // 重新获取已选课程
+  let [selected, candidates, levelMap, cachedZy] = await Promise.all([
+    fetchSelectedCourses({ authoritativeOnly }),
+    fetchCandidateCourses().catch(() => state.candidateCourses),
+    NX.fetchLevelTable ? NX.fetchLevelTable().catch(() => state.levelMap || {}) : state.levelMap,
+    store.get('zyCache'),
+  ]);
+  // 少数回执先于教务名单生效；仅在对应班次尚未同步时才重读。
+  if (expected && changedCourse) {
+    const matches = c => c.code === changedCourse.code && NX.normSeq(c.seq) === NX.normSeq(changedCourse.seq);
+    for (const delay of [350, 700, 1050]) {
       if (!isCurrent()) return;
-      state.levelMap = levelMap;
+      const needsSelected = expected === 'selected' ? !selected.some(matches) : expected === 'removed' && selected.some(matches);
+      const needsQueue = expected === 'candidate' ? !candidates.some(matches) && !selected.some(matches) : expected === 'removed' && candidates.some(matches);
+      if (!needsSelected && !needsQueue) break;
+      await new Promise(resolve => setTimeout(resolve, delay));
+      if (!isCurrent()) return;
+      [selected, candidates] = await Promise.all([
+        needsSelected || expected === 'candidate' ? fetchSelectedCourses() : selected,
+        needsQueue ? fetchCandidateCourses() : candidates,
+      ]);
     }
-    NX.applyLevelMap(allCourses);
-    const zyCache = (await store.get('zyCache')) || {};
-    if (!isCurrent()) return;
-    const cacheUpdated = await resolveCourseZy(allCourses, selMap, zyCache);
-    if (!isCurrent()) return;
-    if (cacheUpdated) await store.set('zyCache', zyCache);
   }
+  if (!isCurrent()) return;
+  const selMap = {};
+  if (authoritativeOnly) {
+    allCourses.filter(c => c.selected).forEach(c => { selMap[c.code + '_' + NX.normSeq(c.seq)] = c; });
+  }
+  selected.forEach(s => { selMap[s.code + '_' + NX.normSeq(s.seq)] = s; });
+  // 类型源失效重拉（学期内教务可能调整类型标记；1 请求）
+  state.levelMap = levelMap;
+  NX.applyLevelMap(allCourses);
+  const zyCache = cachedZy || {};
+  const cacheUpdated = await resolveCourseZy(allCourses, selMap, zyCache);
+  if (!isCurrent()) return;
+  if (cacheUpdated) await store.set('zyCache', zyCache);
   // 重新获取候补队列（排队选课后状态会变化）
   if (!isCurrent()) return;
-  try {
-    const candidates = await fetchCandidateCourses();
-    if (!isCurrent()) return;
-    state.candidateCourses = candidates;
-  } catch (e) { /* 保持现有候补数据不变 */ }
-  if (!isCurrent()) return;
+  state.candidateCourses = candidates;
+  state.selVersion = (state.selVersion || 0) + 1;
   // 同步 isCandidate 标记
   const candidateMap = new Map(state.candidateCourses.map(c => [c.code + '_' + NX.normSeq(c.seq), c]));
   allCourses.forEach(c => {
@@ -757,22 +787,42 @@ NX.refreshSelected = async function ({ preservePreview = false, authoritativeOnl
       c.typeLabel = candidate.typeLabel;
     }
   });
+  // 选课名单一到就更新课表和按钮，余量和概率随后回填。
+  filterCourses();
+  NX.renderQueueSection();
+  if (preservePreview && state.previewMode !== 'selected') NX.refreshPreviewTT();
+  else {
+    state.previewMode = 'selected';
+    renderPreviewTT(NX.getPreviewCourses(), '当前已选');
+  }
   // 暂存区中已是已选/候补的课刷新为课表正源时间（有改动才重渲）
   try { await NX.syncStageWithWholeTT(); } catch (e) { console.warn(NX.TAG, 'stage sync:', e); }
   if (!isCurrent()) return;
   // 课余量/排队同步（池内按需，提交选课后余量必变）；非队列阶段走志愿统计
   try {
-    const qResult = await NX.fetchQueueData(allCourses);
+    const changed = changedCourse && (NX.getCourse(changedCourse.code, changedCourse.seq) || changedCourse);
+    const qResult = await NX.fetchQueueData(changed ? [changed] : allCourses, { targeted: !!changed });
     if (!isCurrent()) return;
-    state.queueDataMap = qResult.map;
+    state.queueDataMap = changed && qResult.phase && state.isQueuePhase
+      ? Object.assign({}, state.queueDataMap, qResult.map) : qResult.map;
+    const phaseChanged = state.isQueuePhase !== qResult.phase;
     state.isQueuePhase = qResult.phase;   // 同 content.js：纯 xkqkSearch 探针
     if (state.isQueuePhase) {
       allCourses.forEach(c => {
         const q = state.queueDataMap[c.code + '_' + NX.normSeq(c.seq)];
-        if (q) { c.available = q.qRemaining > 0; if (q.qRemaining > 0) c.remaining = q.qRemaining; c.capacity = q.qCapacity; }
+        if (q) { c.available = q.qRemaining > 0; c.remaining = q.qRemaining; c.capacity = q.qCapacity; }
       });
     } else {
-      const vol = await NX.fetchVolunteer(allCourses, { force: true });   // 提交后志愿统计必变，重拉
+      const target = phaseChanged ? null : changed;
+      let vol;
+      if (target && !NX.isSportsCourse(target)) {
+        vol = await NX.fetchVolCourse(target.code).catch(() => ({}));
+        if (!vol[target.code + '_' + NX.normSeq(target.seq)] && NX.deptCodeOf(target.department) && state.SEM === SEM) {
+          Object.assign(vol, await NX.fetchVolunteer([target], { force: true }));
+        }
+      } else {
+        vol = await NX.fetchVolunteer(target ? [target] : allCourses, { force: true });
+      }
       if (!isCurrent()) return;
       state.volMap = Object.assign({}, state.volMap, vol);
       NX.applyVolunteer(allCourses.concat(state._searchRows || []), state.volMap);
@@ -783,15 +833,7 @@ NX.refreshSelected = async function ({ preservePreview = false, authoritativeOnl
   try { NX.renderStageCart(); } catch (e) {}   // 暂存余量徽章随刷新点亮（提交选课后余量必变）
   try { NX.renderDrafts(); } catch (e) {}      // 草稿行已选/排队徽章同步（选课/退队后状态必变）
   NX.refreshCourseModalVolunteer();
-  if (preservePreview && state.previewMode !== 'selected') {
-    const label = state.$('nextthuxk-preview-info')?.textContent || '暂存区预览';
-    renderPreviewTT(NX.getPreviewCourses(), label);
-    return;
-  }
-  renderPreviewTT(
-    allCourses.filter(c => c.selected).concat(state.candidateCourses.filter(cc => !allCourses.some(ac => ac.selected && ac.code === cc.code))),
-    '当前已选'
-  );
+  NX.refreshPreviewTT();
 };
 
 // ─── Stage Cart & Drafts ──────────────────────────────────────
@@ -1067,14 +1109,13 @@ NX.diffDraftCourses = function (current, cand, draftCourses) {
 };
 
 NX.promoteDraft = async function (draft) {
-  const { state, showXkResult, fetchSelectedCourses, fetchCandidateCourses, dropCourse, submitCourse, changeVolunteer, refreshSelected, renderPreviewTT } = NX;
+  const { state, showXkResult, fetchSelectedCourses, fetchCandidateCourses, dropCourse, submitCourse, changeVolunteer, refreshSelected } = NX;
   const $ = state.$;
   const toast = $('nextthuxk-toast');
   const prog = (msg) => { if (toast) { toast.className = 'nx-toast'; toast.style.cssText = 'display:block;opacity:1;background:rgba(29,31,36,.82);backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%);color:#fff'; toast.textContent = msg; } };
   try {
     prog('正在获取已选与候补课程…');
-    const current = await fetchSelectedCourses();
-    const cand = await fetchCandidateCourses();
+    const [current, cand] = await Promise.all([fetchSelectedCourses(), fetchCandidateCourses()]);
     state.candidateCourses = cand;   // dropCourse 靠此列表路由退队(dlDelete)/退选(deleteYxk)路径
     // 差量比对（课号+课序号，前导零归一）：相同保留不动，多余已选退选、多余候补退队，
     // 已选课志愿不同走 changeVolunteer，缺失草稿课才选入。候补志愿差异本轮不处理。
@@ -1124,16 +1165,23 @@ NX.promoteDraft = async function (draft) {
     if (toAdjustSel.length) acts.push('调整志愿 ' + toAdjustSel.length + ' 门');
     if (toSubmit.length) acts.push('选入 ' + toSubmit.length + ' 门');
     if (!confirm('二次确认：即将' + acts.join('、') + '。\n执行过程中请勿关闭或刷新页面。确认开始执行？')) return;
-    const adjustFails = [];
+    const failures = [];
+    const changes = [...toDropSel, ...toDropQueue, ...toAdjustSel.map(it => it.current), ...toSubmit];
+    let writesLeft = changes.length;
+    const paceNext = async ms => {
+      if (--writesLeft && ms) await new Promise(resolve => setTimeout(resolve, ms));
+    };
     for (let i = 0; i < toDropSel.length; i++) {
       prog('退选 ' + (i + 1) + '/' + toDropSel.length + ': ' + (toDropSel[i].name || toDropSel[i].code));
-      await dropCourse(toDropSel[i].code, toDropSel[i].seq);
-      await new Promise(r => setTimeout(r, 1000));
+      const res = await dropCourse(toDropSel[i].code, toDropSel[i].seq);
+      if (!res.ok) failures.push(nameOf(toDropSel[i]) + '：' + res.msg);
+      await paceNext(1000);
     }
     for (let i = 0; i < toDropQueue.length; i++) {
       prog('退队 ' + (i + 1) + '/' + toDropQueue.length + ': ' + (toDropQueue[i].name || toDropQueue[i].code));
-      await dropCourse(toDropQueue[i].code, toDropQueue[i].seq);
-      await new Promise(r => setTimeout(r, 1000));
+      const res = await dropCourse(toDropQueue[i].code, toDropQueue[i].seq);
+      if (!res.ok) failures.push(nameOf(toDropQueue[i]) + '：' + res.msg);
+      await paceNext(1000);
     }
     // 调整志愿放在选入之前；先降后升（目标 3→1），先释放高优先级名额，
     // 避免交换志愿时被「第1志愿最多1门」等上限拦截。
@@ -1145,7 +1193,8 @@ NX.promoteDraft = async function (draft) {
       let res;
       try { res = await changeVolunteer(it.current.code, it.current.seq || it.course.seq, it.to); }
       catch (e) { res = { ok: false, msg: e.message }; }
-      if (!res || !res.ok) adjustFails.push(label + '：' + ((res && res.msg) || '调整失败'));
+      if (!res || !res.ok) failures.push(label + '：' + ((res && res.msg) || '调整失败'));
+      await paceNext(0);
     }
     for (let i = 0; i < toSubmit.length; i++) {
       const c = toSubmit[i];
@@ -1158,15 +1207,13 @@ NX.promoteDraft = async function (draft) {
         const ac = NX.state.allCourses.find(x => x.code === c.code && NX.normSeq(x.seq || '0') === NX.normSeq(c.seq || '0'));
         flag = ac ? NX.baseFlag(ac) : 'bx';
       }
-      await submitCourse(c.code, c.seq, NX.draftRank(flag, c.zy), flag);
-      // 排队选课内部已有 1.5s 延时，这里额外等 2s 避免触发验证码
-      await new Promise(r => setTimeout(r, 2000));
+      const res = await submitCourse(c.code, c.seq, NX.draftRank(flag, c.zy), flag);
+      if (!res.ok) failures.push(nameOf(c) + '：' + res.msg);
+      await paceNext(2000);
     }
-    await refreshSelected();
-    const sel = state.allCourses.filter(c => c.selected);
-    renderPreviewTT(sel, '当前已选');
-    if (adjustFails.length) {
-      showXkResult({ ok: false, msg: '志愿调整失败 ' + adjustFails.length + ' 门：' + adjustFails.join('；') });
+    await refreshSelected({ changedCourse: changes.length === 1 ? changes[0] : undefined });
+    if (failures.length) {
+      showXkResult({ ok: false, msg: '以下操作未确认成功：' + failures.join('；') });
       return;
     }
     const done = [];
@@ -1287,7 +1334,7 @@ NX.handlePreviewRemove = async function (code, seq) {
     showXkResult(res);
     // 增量刷新（原实现 NX.launch() 全量重启：重新拉目录/队列/渲染整个面板）
     if (res.ok) {
-      await NX.refreshSelected();
+      await NX.refreshSelected({ changedCourse: { code, seq }, expected: 'removed' });
       NX.renderPlan(state.planData);
     }
   } else if (previewMode === 'stage') {
