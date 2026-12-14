@@ -4,7 +4,7 @@
 
 # OneTHU NextTHUxk
 
-**2.4.5 · OneTHU Tahoe 选课工作台**
+**2.4.6 · OneTHU Tahoe 选课工作台**
 
 在选课网页里搜索课程、预览课表、暂存方案，再确认提交。
 
@@ -15,6 +15,9 @@
 </div>
 
 NextTHUxk 是清华本科生选课网页的非官方浏览器扩展。工作台采用 OneTHU Tahoe 液态玻璃设计，提供课程搜索、志愿调整、冲突检查、暂存草稿、培养方案和 AI 排课等功能。浏览器扩展可独立使用，无需安装 OneTHU。
+
+> [!IMPORTANT]
+> 请尽快升级至 2.4.6。旧版暂存或导入草稿时可能把任选优先或未知档位当作第三志愿。请先对照教务已选表核对旧草稿，已获优先的课程无需退选重报。[查看更新说明](https://github.com/smartThise/NextTHUxk/releases/tag/v2.4.6)
 
 ## 安装
 

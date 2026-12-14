@@ -39,11 +39,52 @@ NX.fmtTime = function (ts) {
   return d.getMonth() + 1 + '/' + d.getDate() + ' ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
 };
 
+// 仅取 Release 开头 IMPORTANT 提示块的纯文本。禁止将远端内容作为 HTML 插入。
+NX.releaseNotice = function (body) {
+  const lines = typeof body === 'string' ? body.trimStart().split(/\r?\n/) : [];
+  if (lines.shift()?.trim() !== '> [!IMPORTANT]') return '';
+  const text = [];
+  for (const line of lines) {
+    if (!line.startsWith('>')) break;
+    text.push(line.slice(1).trim());
+  }
+  return text.join(' ').trim().slice(0, 360);
+};
+
+NX.showReleaseNotice = function (notice, key) {
+  const db = NX.state.$('nextthuxk-dashboard');
+  if (!db || !notice) return;
+  const old = NX.state.$('nextthuxk-release-notice');
+  if (old?.dataset.noticeKey === key) return;
+  old?.remove();
+  const box = document.createElement('div');
+  box.id = 'nextthuxk-release-notice';
+  box.dataset.noticeKey = key;
+  box.className = 'nx-lg-banner';
+  box.setAttribute('role', 'status');
+  const text = document.createElement('span');
+  text.textContent = notice;
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = '知道了';
+  close.style.flexShrink = '0';
+  close.onclick = () => {
+    box.remove();
+    NX.store.set('dismissedReleaseNotice', key);
+  };
+  box.append(text, close);
+  db.prepend(box);
+};
+
 NX.checkUpdate = async function () {
   const { store, CUR_VER, RELEASE_VER, DANGEROUS_VERS } = NX;
   if (DANGEROUS_VERS.includes(CUR_VER)) {
     NX.showDangerBanner();
     return;
+  }
+  const { state } = NX;
+  if (!state.updateTimer) {
+    state.updateTimer = setInterval(() => NX.checkUpdate(), 30 * 60 * 1000);
   }
   try {
     const lastCheck = await store.get('lastUpdateCheck');
@@ -53,17 +94,16 @@ NX.checkUpdate = async function () {
     const data = await resp.json();
     await store.set('lastUpdateCheck', Date.now());
     const remote = (data.tag_name || '').replace(/^v/, '');
-    if (remote && NX.cmpVer(remote, RELEASE_VER) > 0) {
-      NX.showUpdateBanner(remote, data.html_url);
+    if (!NX.parseReleaseVersion(remote) || NX.cmpVer(remote, RELEASE_VER) < 0) return;
+    if (NX.cmpVer(remote, RELEASE_VER) > 0) {
+      NX.showUpdateBanner(remote, 'https://github.com/smartThise/NextTHUxk/releases/latest');
+    }
+    const notice = NX.releaseNotice(data.body);
+    const key = remote + ':' + notice;
+    if (notice && await store.get('dismissedReleaseNotice') !== key) {
+      NX.showReleaseNotice(notice, key);
     }
   } catch (e) { /* silent */ }
-  const { state } = NX;
-  if (!state.updateTimer) {
-    state.updateTimer = setInterval(() => {
-      store.set('lastUpdateCheck', 0);
-      NX.checkUpdate();
-    }, 30 * 60 * 1000);
-  }
 };
 
 NX.showUpdateBanner = function (ver, url) {
@@ -78,7 +118,7 @@ NX.showUpdateBanner = function (ver, url) {
   banner.innerHTML =
     '<div class="nx-lg-banner">' +
     '<span>发现新版本 <b>v' + esc(ver) + '</b>，建议更新获取最新功能与修复' +
-    '<br><small style="opacity:.72;font-weight:400">更新前建议先在 <b>chrome://extensions 扩展管理界面移除旧版</b>，再加载新版，避免新旧实例冲突</small></span>' +
+    '<br><small style="opacity:.72;font-weight:400">请先导出需保留的草稿，再按发布页说明更新。</small></span>' +
     '<div style="display:flex;gap:8px;align-items:center;">' +
     '<a href="' + url + '" target="_blank" style="color:inherit;background:rgba(29,31,36,.06);padding:4px 12px;border-radius:8px;text-decoration:none;font-size:12px;font-weight:600;">前往下载</a>' +
     '<button id="nextthuxk-update-close" style="background:none;border:none;color:inherit;cursor:pointer;font-size:15px;line-height:1;">✕</button>' +

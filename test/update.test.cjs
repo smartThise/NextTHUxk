@@ -4,11 +4,11 @@ const { join } = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function load({ manifest = { version: '2.4.4' }, latest = '' } = {}) {
+function load({ manifest = { version: '2.4.4' }, latest = '', body = '' } = {}) {
   const context = vm.createContext({
     window: {},
     chrome: { runtime: { getManifest: () => manifest } },
-    fetch: async () => ({ ok: true, json: async () => ({ tag_name: latest }) }),
+    fetch: async () => ({ ok: true, json: async () => ({ tag_name: latest, body }) }),
     setInterval: () => 1,
   });
   for (const name of ['config', 'update']) {
@@ -53,4 +53,26 @@ test('the update banner recognizes a dated tag and suppresses it on the same ins
 test('the display version cannot override a different manifest version', () => {
   const { NX } = load({ manifest: { version: '2.4.5', version_name: '2.4.4+20261212' } });
   assert.equal(NX.RELEASE_VER, '2.4.5');
+});
+
+test('important release notices work for current installations, with per-message dismissal', async () => {
+  const body = '> [!IMPORTANT]\r\n> 升级前先导出。\r\n> 核对志愿。\r\n\r\n# 更新';
+  const { NX } = load({ latest: 'v2.4.4', body });
+  const shown = [];
+  NX.showReleaseNotice = (text, key) => shown.push({ text, key });
+  await NX.checkUpdate();
+  assert.equal(shown[0].text, '升级前先导出。 核对志愿。');
+  NX.store.get = async k => k === 'dismissedReleaseNotice' ? shown[0].key : 0;
+  await NX.checkUpdate();
+  assert.equal(shown.length, 1);
+  assert.equal(NX.releaseNotice('normal release'), '');
+  assert.equal(NX.releaseNotice('> [!IMPORTANT]\n> ' + 'x'.repeat(500)).length, 360);
+});
+
+test('an older release does not show an obsolete notice', async () => {
+  const { NX } = load({ latest: 'v2.4.3', body: '> [!IMPORTANT]\n> older' });
+  let shown = false;
+  NX.showReleaseNotice = () => { shown = true; };
+  await NX.checkUpdate();
+  assert.equal(shown, false);
 });

@@ -2601,3 +2601,20 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+#nextthuxk-release-notice {
+  position: relative;
+  z-index: 1;
+  gap: 12px;
+  max-height: 22vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+#nextthuxk-release-notice button {
+  color: var(--nx-ink);
+  border: 1px solid var(--nx-line-2);
+  border-radius: 8px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
