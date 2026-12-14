@@ -1088,6 +1088,42 @@
 }
 .nx-pm-pri span { color: var(--nx-faint); }
 
+/* 安全余量与同档概率一起显示，临界指再来一人就需要抽签。 */
+.nx-safety-margin {
+  display: inline-block;
+  margin-inline-start: 4px;
+  font-size: 10px;
+  line-height: 1.15;
+  font-weight: 550;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.nx-safety-margin.is-tight { font-weight: 750; text-decoration: underline dotted; text-underline-offset: 2px; }
+.nx-prob-matrix .nx-safety-margin, .nx-vol-seg .nx-safety-margin {
+  display: block;
+  flex-basis: auto;
+  margin: 0;
+  font-size: 9.5px;
+}
+.nx-prob-matrix .nx-safety-margin { flex-basis: 100%; }
+.nx-prob-matrix .nx-safety-margin.is-tight, .nx-inline-prob .nx-safety-margin.is-tight,
+.nx-stage-prob .nx-safety-margin.is-tight { color: var(--nx-amber); }
+.nx-tta-b:not(.is-compact) .nx-pv-block-status:has(.nx-safety-margin) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 4px;
+}
+.nx-pv-block-status .nx-safety-margin { font-size: 9.5px; margin: 0; }
+.nx-tta-b.is-compact .nx-safety-margin { margin-inline-start: 3px; }
+.nx-pv-block-status .nx-safety-margin.is-tight {
+  padding: 0 3px;
+  border-radius: 3px;
+  color: #382900;
+  background: #facc15;
+  text-decoration: none;
+}
+
 @container (max-width: 470px) {
   .nx-card-mid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .nx-card-stats { padding-left: 0; padding-top: 8px; border-left: 0; border-top: 1px solid var(--nx-line); }

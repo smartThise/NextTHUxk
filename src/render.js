@@ -198,15 +198,13 @@ NX.courseCardHtml = function (c, ctx) {
 
   const probCssColor = p => p.prob < 0 ? 'var(--nx-faint)' : p.prob >= 0.8 ? 'var(--nx-green)' : p.prob >= 0.5 ? 'var(--nx-amber)' : 'var(--nx-red)';
   // ④ 底部专用操作栏：左志愿配置 ｜ 右暂存与选退操作
-  const currentFlag = defFlag;
-  const currentZy = 3;
+  const p = selectedProb || currentProbMeta(c, defFlag, 3);
+  const probInline = isQueuePhase && (qd || cand)
+    ? '<span class="nx-inline-prob" style="color:' + (cand ? 'var(--nx-amber)' : qd.qRemaining > 0 ? 'var(--nx-green)' : 'var(--nx-red)') + '">' + (cand ? '排队第' + cand.myPos : qd.qRemaining > 0 ? '余' + qd.qRemaining : '已满') + '</span>'
+    : '<span class="nx-inline-prob nx-card-inline-prob" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" style="color:' + probCssColor(p) + '">' + esc(p.percentLabel || p.label) + NX.marginHtml(p.safetyMargin) + '</span>';
   let leftControls = '';
   let rightControls = '';
   if (selected) {
-    const p = selectedProb;
-    const probInline = isQueuePhase && (qd || cand)
-      ? '<span class="nx-inline-prob" style="color:' + (cand ? 'var(--nx-amber)' : qd.qRemaining > 0 ? 'var(--nx-green)' : 'var(--nx-red)') + '">' + (cand ? '排队第' + cand.myPos : qd.qRemaining > 0 ? '余' + qd.qRemaining : '已满') + '</span>'
-      : '<span class="nx-inline-prob nx-card-inline-prob" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" style="color:' + probCssColor(p) + '">' + (p.percentLabel || p.label) + '</span>';
     const sFlag = typeCodeToFlag(selected.typeCode);
     const inStage = stageSet.has(c.code + '_' + String(c.seq || '0'));
     leftControls = NX.volunteerControlsHtml(selected, selected.typeLabel || p.flagLabel) + probInline;
@@ -217,10 +215,6 @@ NX.courseCardHtml = function (c, ctx) {
     const inStage = stageSet.has(c.code + '_' + String(c.seq || '0'));
     const aFlags = allowedFlags(defFlag);
     const flagOpts = aFlags.map(f => '<option value="' + f + '"' + (defFlag === f ? ' selected' : '') + '>' + (f === 'bx' ? '必修' : f === 'xx' ? '限选' : f === 'rx' ? '任选' : '体育') + '</option>').join('');
-    const p = currentProbMeta(c, currentFlag, currentZy);
-    const probInline = isQueuePhase && (qd || cand)
-      ? '<span class="nx-inline-prob" style="color:' + (cand ? 'var(--nx-amber)' : qd.qRemaining > 0 ? 'var(--nx-green)' : 'var(--nx-red)') + '">' + (cand ? '排队第' + cand.myPos : qd.qRemaining > 0 ? '余' + qd.qRemaining : '已满') + '</span>'
-      : '<span class="nx-inline-prob nx-card-inline-prob" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" style="color:' + probCssColor(p) + '">' + (p.percentLabel || p.label) + '</span>';
     const addToDraftBtn = state.previewMode === 'draft' && state.savedDrafts[state.previewDraftIdx]
       ? '<button class="nx-stage-btn nx-add-draft" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" title="加入正在编辑的草稿">+草稿</button>'
       : '';
@@ -239,10 +233,6 @@ NX.courseCardHtml = function (c, ctx) {
     const inStage = stageSet.has(c.code + '_' + String(c.seq || '0'));
     const aFlags = allowedFlags(defFlag);
     const flagOpts = aFlags.map(f => '<option value="' + f + '"' + (defFlag === f ? ' selected' : '') + '>' + (f === 'bx' ? '必修' : f === 'xx' ? '限选' : f === 'rx' ? '任选' : '体育') + '</option>').join('');
-    const p = currentProbMeta(c, currentFlag, currentZy);
-    const probInline = isQueuePhase && (qd || cand)
-      ? '<span class="nx-inline-prob" style="color:' + (cand ? 'var(--nx-amber)' : qd.qRemaining > 0 ? 'var(--nx-green)' : 'var(--nx-red)') + '">' + (cand ? '排队第' + cand.myPos : qd.qRemaining > 0 ? '余' + qd.qRemaining : '已满') + '</span>'
-      : '<span class="nx-inline-prob nx-card-inline-prob" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" style="color:' + probCssColor(p) + '">' + (p.percentLabel || p.label) + '</span>';
     leftControls = '<select class="nx-type-select" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '">' + flagOpts + '</select>' +
       '<select class="nx-zy-select" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '"><option value="3">3志愿</option><option value="2">2志愿</option><option value="1">1志愿</option></select>' +
       probInline;
@@ -451,7 +441,7 @@ NX.bindCardDelegation = function (el) {
       const pill = line.querySelector('.nx-prob-pill');
       if (pill) {
         const detail = meta.ratioLabel && meta.ratioLabel !== '无数据' ? ' · ' + meta.ratioLabel : '';
-        pill.textContent = meta.flagLabel + ' · ' + meta.zy + '志愿 · ' + (meta.percentLabel || meta.label) + detail;
+        pill.innerHTML = NX.esc(meta.flagLabel + ' · ' + meta.zy + '志愿 · ' + (meta.percentLabel || meta.label) + detail) + NX.marginHtml(meta.safetyMargin);
         pill.style.background = meta.bg;
         pill.style.color = meta.color;
         pill.classList.toggle('nx-prob-pill-muted', meta.prob < 0);
@@ -459,7 +449,7 @@ NX.bindCardDelegation = function (el) {
     }
     const inline = card.querySelector('.nx-card-inline-prob');
     if (inline) {
-      inline.textContent = meta.percentLabel || meta.label;
+      inline.innerHTML = NX.esc(meta.percentLabel || meta.label) + NX.marginHtml(meta.safetyMargin);
       inline.style.color = meta.prob < 0 ? 'var(--nx-faint)' : meta.prob >= 0.8 ? 'var(--nx-green)' : meta.prob >= 0.5 ? 'var(--nx-amber)' : 'var(--nx-red)';
     }
   };
@@ -745,9 +735,12 @@ NX.renderVolunteerList = function () {
         const chance = estimate(target);
         const hasChance = chance?.prob >= 0;
         const value = hasChance ? chance.percentLabel : '—';
-        const describeChance = label => label + ' · ' + (hasChance ? '预计选上 ' + value : '暂无估算');
+        const hint = NX.marginHint(chance?.safetyMargin);
+        const describeChance = label => label + ' · ' + (hasChance ? '预计选上 ' + value : '暂无估算') +
+          (hint ? ' · ' + hint : '');
         const content = (prefix = '', suffix = '') => '<span class="nx-vol-seg-label">' + prefix +
-          target + '志愿' + suffix + '</span><strong class="nx-vol-chance' + (hasChance ? '' : ' is-unknown') + '">' + value + '</strong>';
+          target + '志愿' + suffix + '</span><strong class="nx-vol-chance' + (hasChance ? '' : ' is-unknown') + '">' + value + '</strong>' +
+          NX.marginHtml(chance?.safetyMargin);
         if (level === 0 || level === null) {
           const label = describeChance(type + TIER_LABEL[target]);
           return '<span class="nx-vol-seg is-readonly" title="' + esc(label) + '">' + content() + '</span>';
@@ -801,7 +794,7 @@ NX.renderVolunteerList = function () {
             (isAdjRow ? '<span class="nx-vol-adj-tag">✓ 已调入</span>' : '') +
           '</div>' +
           '<small>' + info + '</small>' +
-          (level === 0 ? '<small>当前优先志愿 · ' + (priority?.prob >= 0 ? priority.percentLabel : '—') + '</small>' : '') +
+          (level === 0 ? '<small>当前优先志愿 · ' + (priority?.prob >= 0 ? priority.percentLabel : '—') + NX.marginHtml(priority?.safetyMargin) + '</small>' : '') +
         '</button>' + lockHtml + rightHtml +
       '</li>';
     };
@@ -923,7 +916,7 @@ NX.renderPreviewTT = function (courses, label) {
     const cand = candidateCourses.find(cc => cc.code === c.code && NX.normSeq(cc.seq) === NX.normSeq(c.seq));
     const st = state.previewMode === 'selected' ? null : NX.stageStatusOf(c);
     const isCand = !!c.isCandidate || st?.type === 'cand';
-    let tone = 'warning', statusLabel = '无数据';
+    let tone = 'warning', statusLabel = '无数据', safetyMargin = null;
     if (c.manual) {
       tone = '';
       statusLabel = '自定义';
@@ -953,6 +946,7 @@ NX.renderPreviewTT = function (courses, label) {
         : choice.flag && ac ? calcProb(ac, choice.flag, choice.zy) : null;
       if (p?.prob >= 0) {
         tone = p.prob >= 0.8 ? 'success' : p.prob >= 0.5 ? 'warning' : 'error';
+        safetyMargin = p.safetyMargin;
         statusLabel = p.percentLabel || p.label;
       }
     }
@@ -962,7 +956,7 @@ NX.renderPreviewTT = function (courses, label) {
       courseName: c.name || '',
       label: lbl,
       tone,
-      statusLabel,
+      statusLabel, safetyMargin,
       cand: isCand,
       manual: !!c.manual,
       withdrawLocked: selectedView && c.withdrawLocked === true,
@@ -1069,14 +1063,16 @@ NX.renderPreviewTT = function (courses, label) {
       + (b.cand ? ' is-cand' : '')
       + (b.manual ? ' nx-tt-manual is-manual' : ' nx-tt-jump')
       + (ln.lanes > 1 ? ' is-conflict' : '');
-    const titleAttr = b.label + '（' + hm(b.begin) + '–' + hm(b.end) + '） · ' + b.statusLabel + (b.withdrawLocked ? ' · 不可退选' : '');
+    const hint = NX.marginHint(b.safetyMargin);
+    const titleAttr = b.label + '（' + hm(b.begin) + '–' + hm(b.end) + '） · ' + b.statusLabel +
+      (b.withdrawLocked ? ' · 不可退选' : '') + (hint ? ' · ' + hint : '');
     const volunteer = b.manual ? '' : NX.volunteerControlsHtml(NX.getCourse(b.code, b.seq), '教务', true);
     return '<div class="' + cls + '" style="top:' + top + 'px;height:' + hgt + 'px;left:calc(' + leftPct.toFixed(4) + '% + 2px);width:calc(' + widthPct.toFixed(4) + '% - 4px);"' +
       (b.tone ? ' data-tone="' + b.tone + '"' : '') +
       (b.manual ? ' data-manual-id="' + esc(b.id) + '"' : ' data-code="' + esc(b.code) + '" data-seq="' + esc(b.seq) + '" data-teacher="' + esc(b.teacher || '') + '" data-time="' + esc(b.time || '') + '"') +
       ' title="' + esc(titleAttr) + '">' +
       '<div class="nx-pv-block-title">' + originHtml + (b.cand ? '[候补] ' : '') + esc(b.courseName || b.label) + '</div>' +
-      (!b.manual ? '<div class="nx-pv-block-status">' + esc(b.statusLabel) + '</div>' : '') +
+      (!b.manual ? '<div class="nx-pv-block-status">' + esc(b.statusLabel) + NX.marginHtml(b.safetyMargin) + '</div>' : '') +
       (!compact && subText ? '<div class="nx-pv-block-sub">' + esc(subText) + '</div>' : '') +
       volunteer +
       (b.withdrawLocked ? '' : '<span class="nx-tta-x" title="移除">✕</span>') + '</div>';
@@ -1220,7 +1216,8 @@ NX.stageProbHtml = function (c) {
   const p = calcProb(ac, choice.flag || NX.baseFlag(ac), choice.zy);
   if (p.prob < 0) return '<span class="nx-stage-prob is-muted">—</span>';
   const cls = p.prob >= 0.8 ? 'is-hi' : p.prob >= 0.5 ? 'is-mid' : 'is-low';
-  return '<span class="nx-stage-prob ' + cls + '" title="' + NX.esc(p.ratioLabel || '') + '">' + (p.percentLabel || p.label) + '</span>';
+  return '<span class="nx-stage-prob ' + cls + '" title="' + NX.esc(p.ratioLabel || '') + '">' +
+    NX.esc(p.percentLabel || p.label) + NX.marginHtml(p.safetyMargin) + '</span>';
 };
 
 NX.renderStageCart = function () {
