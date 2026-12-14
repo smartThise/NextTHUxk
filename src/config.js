@@ -54,6 +54,7 @@ NX.state = {
   favorites: new Map(),
   favoritesSemester: '',
   volunteerLocks: new Set(),
+  volunteerMarks: {},
   savedDrafts: [],
   manualEvents: [],
   queueDataMap: {},
@@ -75,6 +76,7 @@ NX.setSemester = function (semester) {
   state.semesterRevision++;
   state.semesterLoading = true;
   state.volunteerLocks = new Set();
+  state.volunteerMarks = {};
   NX.clearFavoriteDetails?.();
   state._volDepts = {};
   state._selVolTried = {};

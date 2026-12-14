@@ -50,6 +50,10 @@ NX.RENDER_CHUNK = 80;
 NX.volunteerControlsHtml = function (course, label = '教务', compact = false) {
   if (!course?.selected) return '';
   const zy = NX.officialRank(course);
+  const mark = NX.localVolunteerRank(course);
+  if (mark !== null) {
+    return compact ? '' : '<span class="nx-vol-info">本地标注 · ' + (mark === 0 ? '任选优先' : '第' + mark + '志愿') + '</span>';
+  }
   const current = zy === 0 ? '优先志愿' : zy === null ? '志愿未知' : '第' + zy + '志愿';
   const { esc, canAdjustZy } = NX;
   const description = label + ' · ' + current;
@@ -188,8 +192,8 @@ NX.courseCardHtml = function (c, ctx) {
     }
     const choice = selected || cand;
     const flag = selectedProb ? selectedProb.flag : cand ? typeCodeToFlag(cand.typeCode) : undefined;
-    const zy = NX.officialRank(choice);
-    statsHtml += volHtml + fullProbGrid(c, flag, zy);
+    const zy = selectedProb ? selectedProb.zy : NX.officialRank(choice);
+    statsHtml += volHtml + fullProbGrid(c, flag, zy, selectedProb?.local);
   }
 
   // ③ 中部左栏：简介按钮 + 选课社区评分 + 选课说明
@@ -555,6 +559,108 @@ NX.bindCardDelegation = function (el) {
   });
 };
 
+// 教务隐藏志愿后，标注与真实调档共用概率算法，但使用独立的控件和存储。
+NX.updateMarkButton = function (id, courses) {
+  const button = NX.state.$(id);
+  if (!button) return;
+  const rows = courses.filter(NX.canMarkVolunteer);
+  button.style.display = rows.length ? '' : 'none';
+  button.textContent = '本地标注志愿 ' + rows.filter(c => NX.localVolunteerRank(c) !== null).length + '/' + rows.length;
+};
+
+NX.volunteerMarkRow = function (course, i) {
+  const { esc } = NX;
+  const flag = NX.zyTypeOf(course);
+  const marked = NX.localVolunteerRank(course);
+  const ranks = flag === 'rx' ? [0, 1, 2, 3] : [1, 2, 3];
+  const name = course.name || course.code;
+  const info = [NX.flagName(flag), course.teacher, course.code + '-' + (course.seq || '0')].filter(Boolean).join(' · ');
+  const buttons = ranks.map(rank => {
+    const p = NX.calcProb(course, flag, rank, rank);
+    const label = rank === 0 ? '优先' : rank + '志愿';
+    const odds = p.prob >= 0 ? p.percentLabel : '—';
+    return '<button type="button" class="nx-vol-seg nx-mark-rank" data-index="' + i + '" data-rank="' + rank +
+      '" aria-pressed="' + (rank === marked) + '" title="' + esc(label + ' · ' + (p.ratioLabel || '暂无统计')) + '">' +
+      '<span>' + label + '</span><strong class="nx-vol-chance">' + odds + '</strong></button>';
+  }).join('');
+  return '<div class="nx-zy-row"><div class="nx-zy-name">' + esc(name) + '<small>' + esc(info) + '</small></div>' +
+    '<div class="nx-vol-seg-track" role="group" aria-label="' + esc(name + ' · ' + info) + '">' + buttons + '</div></div>';
+};
+
+NX.showVolunteerMarks = function () {
+  const { state, localVolunteerRank } = NX;
+  const rows = state.allCourses.filter(NX.canMarkVolunteer);
+  if (!rows.length) return;
+  const isCurrent = NX.semesterGuard();
+  const flags = rows.map(NX.zyTypeOf);
+  const initial = rows.map(localVolunteerRank);
+  const ranks = initial.slice();
+  const mask = state.$('nextthuxk-zy-modal');
+  const body = state.$('nextthuxk-zy-modal-body');
+  const save = state.$('nextthuxk-zy-modal-ok');
+  const cancel = state.$('nextthuxk-zy-modal-close');
+  const status = state.$('nx-mark-status');
+  const opener = state.shadow?.activeElement;
+  const update = () => {
+    status.textContent = '已标注 ' + ranks.filter(r => r !== null).length + ' / ' + rows.length + ' 门';
+    save.disabled = ranks.every((rank, i) => rank === initial[i]);
+  };
+  const close = () => {
+    mask.classList.remove('show');
+    body.innerHTML = '';
+    body.onclick = mask.onkeydown = save.onclick = cancel.onclick = null;
+    opener?.focus();
+  };
+  body.innerHTML = '<div class="nx-zy-hint">按实际填报的志愿点选，再点同一档可清除。只列出教务未显示志愿的课。概率按最近公布的人数估算，缺少统计时显示 —。标注仅存本机，不会提交教务。</div>' +
+    rows.map(NX.volunteerMarkRow).join('');
+  body.onclick = ev => {
+    const button = ev.target.closest('.nx-mark-rank');
+    if (!button || cancel.disabled) return;
+    const i = Number(button.dataset.index);
+    const rank = Number(button.dataset.rank);
+    ranks[i] = ranks[i] === rank ? null : rank;
+    for (const b of button.parentElement.children) b.setAttribute('aria-pressed', String(Number(b.dataset.rank) === ranks[i]));
+    update();
+  };
+  cancel.onclick = close;
+  mask.onkeydown = ev => {
+    if (ev.key === 'Escape' && !cancel.disabled) { ev.stopPropagation(); close(); }
+    if (ev.key !== 'Tab') return;
+    const last = save.disabled ? body.querySelector('.nx-zy-row:last-child .nx-mark-rank:last-child') : save;
+    if ((ev.shiftKey && ev.target === cancel) || (!ev.shiftKey && ev.target === last)) {
+      ev.preventDefault();
+      (ev.shiftKey ? last : cancel).focus();
+    }
+  };
+  save.onclick = async () => {
+    if (save.disabled) return;
+    if (!isCurrent()) return close();
+    if (rows.some((c, i) => !NX.canMarkVolunteer(c) || NX.zyTypeOf(c) !== flags[i])) {
+      status.textContent = '课程信息已变化，请关闭后重新标注';
+      return;
+    }
+    const edits = rows.map((course, i) => ({ course, rank: ranks[i] })).filter((edit, i) => edit.rank !== initial[i]);
+    save.disabled = cancel.disabled = true;
+    try {
+      await NX.saveVolunteerMarks(edits);
+    } catch (err) {
+      status.textContent = '标注未保存，请关闭后重试';
+      console.warn(NX.TAG, '保存本地标注失败', err);
+      return;
+    } finally {
+      save.disabled = cancel.disabled = false;
+    }
+    close();
+    if (!isCurrent()) return;
+    NX.refreshPreviewTT();
+    NX.filterCourses();
+  };
+  update();
+  mask.classList.add('show');
+  body.scrollTop = 0;
+  body.querySelector('.nx-mark-rank')?.focus();
+};
+
 // ─── Volunteer Board ──────────────────────────────────────────
 
 NX.volunteerPlanHtml = function (plan, open) {
@@ -599,6 +705,7 @@ NX.renderVolunteerList = function () {
   const courses = state.semesterLoading ? [] : state.allCourses.filter(c => c.selected);
   const list = state.$('nx-volunteer-list');
   if (!list) return;
+  NX.updateMarkButton('nx-vol-mark', courses);
   const cntEl = state.$('nx-volunteer-count');
   const lockedCount = state.isQueuePhase ? 0 : courses.filter(c => NX.zyTypeOf(c) !== 'ty' && NX.isVolunteerLocked(c)).length;
   if (cntEl) cntEl.textContent = state.semesterLoading ? '' : '共 ' + courses.length + ' 门' +
@@ -683,7 +790,7 @@ NX.renderVolunteerList = function () {
   const order = ['bx', 'xx', 'rx', 'ty'];
   const groups = new Map(order.map(type => [type, []]));
   for (const course of courses) {
-    const zt = course.priorityVolunteer ? 'rx' : NX.zyTypeOf(course);
+    const zt = NX.zyTypeOf(course);
     if (!groups.has(zt)) groups.set(zt, []);
     groups.get(zt).push(course);
   }
@@ -703,6 +810,13 @@ NX.renderVolunteerList = function () {
       const t1Used = rows.filter(c => levelOf(c) === 1).length;
       const t2Used = rows.filter(c => levelOf(c) === 2).length;
       const hasOpen = t1Used < t1Max || t2Used < t2Max;
+      const pending = rows.filter(NX.canMarkVolunteer);
+      if (pending.length) {
+        const marked = pending.filter(c => NX.localVolunteerRank(c) !== null).length;
+        return '<button type="button" class="nx-vol-chip" data-vol-cat="' + flag + '">' +
+          '<div class="nx-vol-chip-top">' + esc(NX.flagName(flag)) + '</div>' +
+          '<div class="nx-vol-chip-dots">已标 ' + marked + '/' + pending.length + '</div></button>';
+      }
       if (!rows.length) {
         return '<button type="button" class="nx-vol-chip is-empty" data-vol-cat="' + flag + '">' +
           '<div class="nx-vol-chip-top"><span>' + esc(NX.flagName(flag)) + '</span><small>0 门</small></div>' +
@@ -740,6 +854,7 @@ NX.renderVolunteerList = function () {
       const isAdjRow = !!(lastAdj && lastAdj.code === c.code && lastAdj.seq === seqNorm && lastAdj.toZy === level);
       const info = [c.teacher, c.code + '-' + (c.seq || '0')].filter(Boolean).map(esc).join(' · ');
 
+      const mark = NX.localVolunteerRank(c);
       const estimate = rank => state.isQueuePhase ? null : NX.calcProb(c, flag, rank, level);
       const segs = limits.map(([target, max]) => {
         const chance = estimate(target);
@@ -750,7 +865,9 @@ NX.renderVolunteerList = function () {
           target + '志愿' + suffix + '</span><strong class="nx-vol-chance' + (hasChance ? '' : ' is-unknown') + '">' + value + '</strong>';
         if (level === 0 || level === null) {
           const label = describeChance(type + TIER_LABEL[target]);
-          return '<span class="nx-vol-seg is-readonly" title="' + esc(label) + '">' + content() + '</span>';
+          const marked = mark === target;
+          return '<span class="nx-vol-seg is-readonly' + (marked ? ' is-current' : '') + '" title="' +
+            esc((marked ? '本地标注 · ' : '') + label) + '">' + content() + '</span>';
         }
         const isCurrent = target === level;
         const isBusyTarget = isBusyRow && busy.targetZy === target;
@@ -801,6 +918,8 @@ NX.renderVolunteerList = function () {
             (isAdjRow ? '<span class="nx-vol-adj-tag">✓ 已调入</span>' : '') +
           '</div>' +
           '<small>' + info + '</small>' +
+          (mark !== null ? '<small>本地标注 · ' + (mark === 0 ? '优先志愿' : TIER_LABEL[mark]) +
+            ' · ' + (NX.selectedProbMeta(c).percentLabel || '—') + '</small>' : '') +
           (level === 0 ? '<small>当前优先志愿 · ' + (priority?.prob >= 0 ? priority.percentLabel : '—') + '</small>' : '') +
         '</button>' + lockHtml + rightHtml +
       '</li>';
@@ -817,8 +936,10 @@ NX.renderVolunteerList = function () {
       );
     }
 
+    const pendingRows = rows.filter(c => levelOf(c) === null);
     for (const [tier, max] of limits) {
       const tierRows = rows.filter(c => levelOf(c) === tier);
+      if (!tierRows.length && pendingRows.length) continue;
       const used = tierRows.length;
       const finite = Number.isFinite(max);
       const openCount = finite ? Math.max(0, max - used) : 0;
@@ -840,7 +961,6 @@ NX.renderVolunteerList = function () {
       );
     }
 
-    const pendingRows = rows.filter(c => levelOf(c) === null);
     if (pendingRows.length) {
       bands.push(
         '<div class="nx-vol-tier" data-tier="4">' +
@@ -859,11 +979,21 @@ NX.renderVolunteerList = function () {
   }
 
   const academic = courses.filter(c => NX.zyTypeOf(c) !== 'ty');
-  const plan = !academic.length || state.isQueuePhase || state._applyingPlan ? null : NX.volunteerPlan(academic);
-  const overview = plan ? NX.volunteerPlanHtml(plan, list.querySelector('.nx-mix')?.open) : '';
+  const showPlan = academic.length && !state.isQueuePhase && !state._applyingPlan;
+  let overview = '', plan = null;
+  if (showPlan && academic.some(NX.canMarkVolunteer)) {
+    // 只展示本地全中估算，不向配比优化器或真实调档传递标注。
+    const odds = academic.map(c => NX.selectedProbMeta(c).prob);
+    const joint = odds.every(p => p >= 0) ? NX.formatJointProb(odds.reduce((a, p) => a * p, 1)) : '—';
+    overview = '<div class="nx-mix-note">非体育课全中估算（含本地标注） <strong>' + esc(joint) +
+      '</strong> · 假设独立抽签，缺少档位或统计时不计算。标注不会提交教务。</div>';
+  } else if (showPlan) {
+    plan = NX.volunteerPlan(academic);
+    overview = NX.volunteerPlanHtml(plan, list.querySelector('.nx-mix')?.open);
+  }
   list.innerHTML = overview + stripHtml + sections.join('');
   const apply = list.querySelector('.nx-mix-apply');
-  if (apply) {
+  if (apply && plan) {
     const isCurrent = NX.semesterGuard();
     apply.addEventListener('click', () => NX.applyVolunteerPlan(plan, isCurrent));
   }
@@ -900,6 +1030,7 @@ NX.renderPreviewTT = function (courses, label) {
     const b = $('nx-pv-mode-' + m);
     if (b) b.classList.toggle('active', state.previewMode === m);
   });
+  NX.updateMarkButton('nx-pv-mark', state.previewMode === 'selected' ? courses : []);
   const manualEvents = state.manualEvents || [];
   const cr = courses.reduce((s, c) => s + (c.credits || 0), 0);
   if (sumEl) sumEl.textContent = courses.length + ' 门 · ' + cr + ' 学分';
@@ -955,6 +1086,8 @@ NX.renderPreviewTT = function (courses, label) {
         tone = p.prob >= 0.8 ? 'success' : p.prob >= 0.5 ? 'warning' : 'error';
         statusLabel = p.percentLabel || p.label;
       }
+      if (p?.local) statusLabel += ' · 本地' + (p.zy === 0 ? '优先' : p.zy);
+      else if (selectedView && NX.canMarkVolunteer(c)) statusLabel = '待标注志愿';
     }
     const mk = ({ day, begin, end, slot, tag }) => ({
       key: (c.manual ? 'manual_' + c.id : c.code + '_' + (c.seq || '0')) + '_' + day + '_' + begin + '_' + end,
@@ -978,7 +1111,7 @@ NX.renderPreviewTT = function (courses, label) {
     const ranges = NX.scheduleRanges(c);
     for (const range of ranges) raw.push(mk(range));
     if (!ranges.length) {
-      undet.push({ lbl, ci, code: c.code, seq: c.seq || '0', credits: c.credits || 0, zy: c.zy ?? null,
+      undet.push({ lbl, ci, odds: selectedView && NX.localVolunteerRank(c) !== null ? statusLabel : '', code: c.code, seq: c.seq || '0', credits: c.credits || 0, zy: c.zy ?? null,
         priority: selectedView ? c.priorityVolunteer : !c.manual && NX.draftChoice(c).zy === 0,
         manual: !!c.manual, withdrawLocked: selectedView && c.withdrawLocked === true, id: c.id });
     }
@@ -1096,7 +1229,7 @@ NX.renderPreviewTT = function (courses, label) {
       (bfLine ? '<span style="font-size:11px;color:var(--nx-ink-soft)">' + esc(bfLine) + '</span>' : '') +
       undet.map(u => '<span class="nx-pv-undet-row"><span class="nx-tt-undet" data-code="' + esc(u.code) + '" data-seq="' + esc(u.seq) + '"' +
         (u.withdrawLocked ? ' data-locked="true" title="不可退选">' : ' title="点击移除">') +
-        esc(u.lbl) + ' · ' + u.credits + '学分' + (u.priority ? ' · 优先志愿' : u.zy ? ' · 第' + u.zy + '志愿' : '') +
+        esc(u.lbl) + ' · ' + u.credits + '学分' + (u.odds ? ' · ' + esc(u.odds) : '') + (u.priority ? ' · 优先志愿' : u.zy ? ' · 第' + u.zy + '志愿' : '') +
         (u.withdrawLocked ? ' · 不可退选' : ' <i>✕</i>') + '</span>' +
         (u.manual ? '' : NX.volunteerControlsHtml(NX.getCourse(u.code, u.seq))) + '</span>').join('') +
       '</div>';
