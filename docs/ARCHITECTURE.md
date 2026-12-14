@@ -683,7 +683,10 @@ GET 搜索页提取 token
   是否体育），再解析 `tr.trr2` 行；**列序自适应**（2026-2027-1 起课号独立成列，
   取第一个非纯数字候选格，新旧列序通吃）。
 - 空结果兜底：`fallbackSelectedFromLevelTable`（一级课表重建 code+seq+类型，
-  志愿走 zyCache/手填）。
+  志愿号保持为空）。
+- `loadVolunteerMarks` 在初始化和已选刷新时按学期读取本地标注。只有预选阶段的已选课缺少教务档位时，
+  `selectedProbMeta` 才用标注计算概率。标注独立于 `course.zy` 和 `priorityVolunteer`，
+  不参与草稿、志愿配比优化或教务提交。
 
 ---
 

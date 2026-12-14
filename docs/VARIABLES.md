@@ -400,15 +400,11 @@ flag 四值：`bx` 必修 / `xx` 限选 / `rx` 任选 / `ty` 体育。
 }
 ```
 
-### 6.5 zyCache 条目（storage `zyCache`）
+### 6.5 本地志愿标注（`state.volunteerMarks`）
 
-键 = `code_seq`。未知值为 `null`。旧版排队阶段的未确认默认档位会清空。只有教务页明确标为任选优先时才可确认优先资格。
-
-```js
-{ zy, typeCode, typeLabel,
-  confirmed: bool,        // 用户在志愿确认弹窗亲手选过 = 永不再问
-  confirmedAt?: number }
-```
+扩展本地存储键为 `nextthuxk_volunteerMark:<学期>:<属性>:<课号>_<归一课序>`。
+值为 1、2、3，任选优先为 0，清除为 `null`。只有教务档位缺失时才用标注估算，
+不会写入课程的 `zy` 或 `priorityVolunteer`。旧 `zyCache` 未区分学期，不作为数据源。
 
 ### 6.6 AI 课程 JSON（`aiCourseJson`，ai.js:11-28）
 
@@ -530,7 +526,7 @@ IIFE 内私有（未挂 NX 的），通过闭包共享：
 | `staticData` | `{ver, plan, ts}` | content.js launch 收尾 | 仅存培养方案 + 版本；ver≠DATA_VER 整体清空（2.x 起不再缓存课程目录） |
 | `stageCart` | StageItem[] | addToStage / removeFromStage 等 | 暂存区 |
 | `drafts` | Draft[] | saveDraft / deleteDraft 等 | 草稿（≤5 份） |
-| `zyCache` | `{code_seq: zyCacheEntry}` | resolveCourseZy | 志愿确认缓存（confirmed 永不再问） |
+| `volunteerMark:<学期>:<属性>:<课号>_<课序>` | `0 / 1 / 2 / 3 / null` | saveVolunteerMarks | 本地标注，仅供估算 |
 | `knote` | `{code_seq: {note, time}}` | knoteRemember（400ms 防抖） | 跨会话课表时间缓存（外校课时间记忆） |
 | `manualEvents` | ManualEvent[] | showManualEventModal / removeManualEvent | 自定义时间占用 |
 | `config` | `{api, model, token, pref}` | callAI 成功后 | AI 配置（含 token，仅本地） |
@@ -570,7 +566,8 @@ IIFE 内私有（未挂 NX 的），通过闭包共享：
 | `nextthuxk-ai-search-prompt` / `nextthuxk-ai-search` / `nextthuxk-ai-search-st` / `nextthuxk-ai-search-results` | AI 搜索：描述框 / 按钮 / 状态 / 结果区 |
 | `nextthuxk-ai` / `nextthuxk-ai-st` | AI 排课按钮 / 状态 |
 | `nextthuxk-modal` / `-title` / `-body` / `-close` | 通用玻璃弹窗（简介 + 社区点评共用） |
-| `nextthuxk-zy-modal` / `-body` / `-ok` / `-close` | 志愿确认弹窗 |
+| `nextthuxk-zy-modal` / `-body` / `-ok` / `-close` | 本地志愿标注弹窗 |
+| `nx-pv-mark` / `nx-vol-mark` / `nx-mark-status` | 课表和志愿页的入口、弹窗标注进度 |
 | `nextthuxk-drop-modal` / `nextthuxk-drop-title` / `-title2` / `-sub` / `-ok` / `-no` / `-no2` | 退选警告弹窗（玻璃红警示） |
 | `nextthuxk-sem` / `nextthuxk-grade` / `nextthuxk-check-update` / `nextthuxk-exit` | 顶栏：学期 / 年级 / 检查更新 / 返回原系统 |
 | `nextthuxk-cache-info` | 顶栏缓存/同步信息条 |
