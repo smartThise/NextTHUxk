@@ -49,12 +49,11 @@ NX.RENDER_CHUNK = 80;
 
 NX.volunteerControlsHtml = function (course, label = '教务', compact = false) {
   if (!course?.selected) return '';
-  const zy = Number(course.zy);
-  const current = course.priorityVolunteer ? '优先志愿' : zy >= 1 && zy <= 3 ? '第' + zy + '志愿' : '';
-  if (!current) return '';
+  const zy = NX.officialRank(course);
+  const current = zy === 0 ? '优先志愿' : zy === null ? '志愿未知' : '第' + zy + '志愿';
   const { esc, canAdjustZy } = NX;
   const description = label + ' · ' + current;
-  const buttons = course.priorityVolunteer ? '' : [zy - 1, zy + 1].filter(target => target >= 1 && target <= 3).map(target => {
+  const buttons = !zy ? '' : [zy - 1, zy + 1].filter(target => target >= 1 && target <= 3).map(target => {
     const allowed = canAdjustZy(course.code, course.seq, target);
     const title = '教务 ' + course.name + '：' + current + ' → 第' + target + '志愿' + (allowed ? '' : '（名额已满）');
     return '<button type="button" class="nx-vol-btn" data-code="' + esc(course.code) + '" data-seq="' + esc(course.seq || '0') +
@@ -174,7 +173,7 @@ NX.courseCardHtml = function (c, ctx) {
     }
     if (cand) {
       statsHtml += '<div class="nx-queue-meta"><span class="nx-tag nx-tag-opt">排队第 ' + cand.myPos + ' / ' + cand.queueTotal + ' 人</span>' +
-        '<span class="nx-vol-line">' + esc(cand.typeLabel || '') + ' · 第' + cand.zy + '志愿</span></div>';
+        '<span class="nx-vol-line">' + esc(cand.typeLabel || '') + ' · ' + (cand.priorityVolunteer ? '优先志愿' : cand.zy ? '第' + cand.zy + '志愿' : '志愿未知') + '</span></div>';
     } else if (qd) {
       const hope = qd.qRemaining > 0 ? '排入希望：高' : qd.qQueue > 0 ? '排入希望：低（队 ' + qd.qQueue + ' 人）' : '暂无排队';
       const hc = qd.qRemaining > 0 ? 'var(--nx-green)' : qd.qQueue > 0 ? 'var(--nx-amber)' : 'var(--nx-faint)';
@@ -189,7 +188,7 @@ NX.courseCardHtml = function (c, ctx) {
     }
     const choice = selected || cand;
     const flag = selectedProb ? selectedProb.flag : cand ? typeCodeToFlag(cand.typeCode) : undefined;
-    const zy = choice?.priorityVolunteer ? 0 : Number(choice?.zy) || undefined;
+    const zy = NX.officialRank(choice);
     statsHtml += volHtml + fullProbGrid(c, flag, zy);
   }
 
@@ -211,7 +210,7 @@ NX.courseCardHtml = function (c, ctx) {
     const sFlag = typeCodeToFlag(selected.typeCode);
     const inStage = stageSet.has(c.code + '_' + String(c.seq || '0'));
     leftControls = NX.volunteerControlsHtml(selected, selected.typeLabel || p.flagLabel) + probInline;
-    rightControls = '<button class="nx-stage-btn nx-add-stage-sel" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-flag="' + sFlag + '" data-zy="' + (selected.zy || 3) + '"' + (inStage ? ' disabled' : '') + '>' + (inStage ? '已暂存' : '暂存') + '</button>' +
+    rightControls = '<button class="nx-stage-btn nx-add-stage-sel" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-flag="' + sFlag + '" data-zy="' + (NX.officialRank(selected) ?? '') + '"' + (inStage ? ' disabled' : '') + '>' + (inStage ? '已暂存' : '暂存') + '</button>' +
       (selected.withdrawLocked ? '<button class="nx-stage-btn" disabled>不可退选</button>'
         : '<button class="nx-drop-btn" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '">退选</button>');
   } else if (c.available) {
@@ -234,7 +233,7 @@ NX.courseCardHtml = function (c, ctx) {
   } else if (c.isCandidate && cand) {
     const inStage = stageSet.has(c.code + '_' + String(c.seq || '0'));
     leftControls = '<span class="nx-vol-info" style="color:var(--nx-amber)">排队第 ' + cand.myPos + ' 名 / 共 ' + cand.queueTotal + ' 人</span>';
-    rightControls = '<button class="nx-stage-btn nx-add-stage-sel" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-flag="' + typeCodeToFlag(cand.typeCode) + '" data-zy="' + (cand.zy || 3) + '"' + (inStage ? ' disabled' : '') + '>' + (inStage ? '已暂存' : '暂存') + '</button>' +
+    rightControls = '<button class="nx-stage-btn nx-add-stage-sel" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-flag="' + typeCodeToFlag(cand.typeCode) + '" data-zy="' + (NX.officialRank(cand) ?? '') + '"' + (inStage ? ' disabled' : '') + '>' + (inStage ? '已暂存' : '暂存') + '</button>' +
       '<button class="nx-drop-btn" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '">删除</button>';
   } else {
     const inStage = stageSet.has(c.code + '_' + String(c.seq || '0'));
@@ -302,7 +301,7 @@ NX._courseForStageCore = function (c, pool) {
   // 空时间不否证（回填前 time 可能还没解析出来）
   const tOk = x => !t || (!!x.teacher &&
     (x.teacher === t || x.teacher.includes(t) || t.includes(x.teacher)));
-  const seqOk = x => String(x.seq || '0') === seq;
+  const seqOk = x => NX.normSeq(x.seq) === NX.normSeq(seq);
   const timeOk = x => !time || !tm2(x.time) ||
     tm2(x.time).includes(time) || time.includes(tm2(x.time));
   // ① 全信号一致：课序+教师（+时间不矛盾）
@@ -442,7 +441,8 @@ NX.bindCardDelegation = function (el) {
     const course = NX.getCourse(card.dataset.code, node.dataset.seq);
     if (!course || course.selected) return;
     const flag = card.querySelector('.nx-type-select')?.value || baseFlag(course);
-    const zy = parseInt(card.querySelector('.nx-zy-select')?.value) || 3;
+    const zy = NX.ordinaryRank(card.querySelector('.nx-zy-select')?.value);
+    if (zy === null) return;
     const meta = NX.currentProbMeta(course, flag, zy);
     const line = card.querySelector('.nx-current-prob');
     if (line) {
@@ -493,10 +493,10 @@ NX.bindCardDelegation = function (el) {
     } else if (cls.contains('nx-select-btn')) {
       const actions = btn.closest('.nx-card-actions') || btn.parentElement;
       const flag = actions.querySelector('.nx-type-select')?.value || 'bx';
-      const zy = actions.querySelector('.nx-zy-select')?.value || '3';
+      const zy = NX.ordinaryRank(actions.querySelector('.nx-zy-select')?.value);
       const origText = btn.textContent;
       btn.disabled = true; btn.textContent = '提交中…';
-      submitCourse(btn.dataset.code, btn.dataset.seq, parseInt(zy), flag)
+      submitCourse(btn.dataset.code, btn.dataset.seq, zy, flag)
         .then(res => { showXkResult(res); return res.ok ? refreshSelected() : null; })
         .catch(err => showXkResult({ ok: false, msg: err.message }))
         .finally(() => { btn.disabled = false; btn.textContent = origText; });
@@ -516,7 +516,7 @@ NX.bindCardDelegation = function (el) {
             // 仍在屏上，退选按钮可再点，二连击会弹「选中表示删除」惊吓窗）
             if (res.ok) {
               NX.state.allCourses.forEach(x => {
-                if (x.code === code && NX.normSeq(x.seq || '0') === NX.normSeq(seq || '0')) { x.selected = false; x.isCandidate = false; x.zy = 0; }
+                if (x.code === code && NX.normSeq(x.seq || '0') === NX.normSeq(seq || '0')) { x.selected = false; x.isCandidate = false; x.zy = null; x.priorityVolunteer = false; }
               });
               if (NX.state.candidateCourses) NX.state.candidateCourses = NX.state.candidateCourses.filter(x => !(x.code === code && NX.normSeq(x.seq || '0') === NX.normSeq(seq || '0')));
               try { NX.filterCourses(); } catch (e) { console.warn(NX.TAG, 're-render after drop:', e); }
@@ -529,17 +529,17 @@ NX.bindCardDelegation = function (el) {
     } else if (cls.contains('nx-add-draft')) {
       const actions = btn.closest('.nx-card-actions') || btn.parentElement;
       const flag = actions.querySelector('.nx-type-select')?.value || 'bx';
-      const zy = actions.querySelector('.nx-zy-select')?.value || '3';
+      const zy = NX.ordinaryRank(actions.querySelector('.nx-zy-select')?.value);
       NX.addToCurrentDraft(btn.dataset.code, btn.dataset.seq, flag, zy);
     } else if (cls.contains('nx-add-stage')) {
       const actions = btn.closest('.nx-card-actions') || btn.parentElement;
       const flag = actions.querySelector('.nx-type-select')?.value || 'bx';
-      const zy = parseInt(actions.querySelector('.nx-zy-select')?.value) || 3;
+      const zy = NX.ordinaryRank(actions.querySelector('.nx-zy-select')?.value);
       addToStage(btn.dataset.code, btn.dataset.seq, flag, zy);
       btn.textContent = '已暂存';
       btn.disabled = true;
     } else if (cls.contains('nx-add-stage-sel')) {
-      addToStage(btn.dataset.code, btn.dataset.seq, btn.dataset.flag || 'bx', parseInt(btn.dataset.zy) || 3);
+      addToStage(btn.dataset.code, btn.dataset.seq, btn.dataset.flag || 'bx', NX.draftRank(btn.dataset.flag, btn.dataset.zy));
       btn.textContent = '已暂存';
       btn.disabled = true;
     }
@@ -627,7 +627,7 @@ NX.renderVolunteerList = function () {
     groups.get(zt).push(course);
   }
 
-  const levelOf = c => c.priorityVolunteer ? 0 : [1, 2, 3].includes(Number(c.zy)) ? Number(c.zy) : 4;
+  const levelOf = NX.officialRank;
   const visibleCats = order.filter(flag => {
     const rows = groups.get(flag) || [];
     return rows.length > 0 || flag !== 'ty';
@@ -687,7 +687,7 @@ NX.renderVolunteerList = function () {
         const describeChance = label => label + ' · ' + (hasChance ? '预计选上 ' + value : '暂无估算');
         const content = (prefix = '', suffix = '') => '<span class="nx-vol-seg-label">' + prefix +
           target + '志愿' + suffix + '</span><strong class="nx-vol-chance' + (hasChance ? '' : ' is-unknown') + '">' + value + '</strong>';
-        if (level === 0 || level === 4) {
+        if (level === 0 || level === null) {
           const label = describeChance(type + TIER_LABEL[target]);
           return '<span class="nx-vol-seg is-readonly" title="' + esc(label) + '">' + content() + '</span>';
         }
@@ -769,12 +769,12 @@ NX.renderVolunteerList = function () {
       );
     }
 
-    const pendingRows = rows.filter(c => levelOf(c) === 4);
+    const pendingRows = rows.filter(c => levelOf(c) === null);
     if (pendingRows.length) {
       bands.push(
         '<div class="nx-vol-tier" data-tier="4">' +
           '<div class="nx-vol-tier-head"><span>志愿待确认</span><span class="nx-vol-q is-unlimited">' + pendingRows.length + ' 门</span></div>' +
-          '<ul>' + pendingRows.map(c => renderCourseRow(c, 4)).join('') + '</ul>' +
+          '<ul>' + pendingRows.map(c => renderCourseRow(c, null)).join('') + '</ul>' +
         '</div>'
       );
     }
@@ -863,9 +863,10 @@ NX.renderPreviewTT = function (courses, label) {
           statusLabel = '已满';
         }
       }
-    } else if (selectedView || c.zy) {
+    } else if (selectedView || c.zy || c.flag === 'rx') {
+      const choice = selectedView ? null : NX.draftChoice(c);
       const p = selectedView ? NX.selectedProbMeta(c)
-        : c.flag && ac ? calcProb(ac, c.flag, c.zy) : null;
+        : choice.flag && ac ? calcProb(ac, choice.flag, choice.zy) : null;
       if (p?.prob >= 0) {
         tone = p.prob >= 0.8 ? 'success' : p.prob >= 0.5 ? 'warning' : 'error';
         statusLabel = p.percentLabel || p.label;
@@ -893,7 +894,8 @@ NX.renderPreviewTT = function (courses, label) {
     const ranges = NX.scheduleRanges(c);
     for (const range of ranges) raw.push(mk(range));
     if (!ranges.length) {
-      undet.push({ lbl, ci, code: c.code, seq: c.seq || '0', credits: c.credits || 0, zy: c.zy || 0,
+      undet.push({ lbl, ci, code: c.code, seq: c.seq || '0', credits: c.credits || 0, zy: c.zy ?? null,
+        priority: selectedView ? c.priorityVolunteer : !c.manual && NX.draftChoice(c).zy === 0,
         manual: !!c.manual, withdrawLocked: selectedView && c.withdrawLocked === true, id: c.id });
     }
     if (undet.some(u => !u.manual) && NX.backfillSelTimes && !NX._undetBfT) {
@@ -1010,7 +1012,7 @@ NX.renderPreviewTT = function (courses, label) {
       (bfLine ? '<span style="font-size:11px;color:var(--nx-ink-soft)">' + esc(bfLine) + '</span>' : '') +
       undet.map(u => '<span class="nx-pv-undet-row"><span class="nx-tt-undet" data-code="' + esc(u.code) + '" data-seq="' + esc(u.seq) + '"' +
         (u.withdrawLocked ? ' data-locked="true" title="不可退选">' : ' title="点击移除">') +
-        esc(u.lbl) + ' · ' + u.credits + '学分' + (u.zy ? ' · 第' + u.zy + '志愿' : '') +
+        esc(u.lbl) + ' · ' + u.credits + '学分' + (u.priority ? ' · 优先志愿' : u.zy ? ' · 第' + u.zy + '志愿' : '') +
         (u.withdrawLocked ? ' · 不可退选' : ' <i>✕</i>') + '</span>' +
         (u.manual ? '' : NX.volunteerControlsHtml(NX.getCourse(u.code, u.seq))) + '</span>').join('') +
       '</div>';
@@ -1100,6 +1102,17 @@ NX.jumpToCourse = function (code, seq, teacher, time) {
 
 // ─── Stage Cart Rendering ─────────────────────────────────────
 
+NX.draftSelectOptions = function (c, aFlags) {
+  const official = NX.getCourse(c.code, c.seq);
+  const locked = official?.selected && official.priorityVolunteer ? ' disabled' : '';
+  const { flag, zy } = NX.draftChoice(c);
+  const flOpts = aFlags.map(f => '<option value="' + f + '"' + (flag === f ? ' selected' : '') + '>' + NX.flagName(f) + '</option>').join('');
+  const priority = zy === 0 ? '<option value="0" selected>' + (locked ? '优先志愿' : '优先志愿（待核实）') + '</option>' : '';
+  const unknown = zy === null ? '<option value="" selected disabled>志愿未知</option>' : '';
+  const zyOpts = priority + unknown + [1, 2, 3].map(z => '<option value="' + z + '"' + (zy === z ? ' selected' : '') + '>' + z + '志愿</option>').join('');
+  return { locked, flOpts, zyOpts };
+};
+
 NX.stageProbHtml = function (c) {
   const { state, calcProb } = NX;
   const { isQueuePhase, queueDataMap } = state;
@@ -1119,7 +1132,8 @@ NX.stageProbHtml = function (c) {
     return '';
   }
   if (!ac) return '';
-  const p = calcProb(ac, c.flag || NX.baseFlag(ac), c.zy || 3);
+  const choice = NX.draftChoice(c);
+  const p = calcProb(ac, choice.flag || NX.baseFlag(ac), choice.zy);
   if (p.prob < 0) return '<span class="nx-stage-prob is-muted">—</span>';
   const cls = p.prob >= 0.8 ? 'is-hi' : p.prob >= 0.5 ? 'is-mid' : 'is-low';
   return '<span class="nx-stage-prob ' + cls + '" title="' + NX.esc(p.ratioLabel || '') + '">' + (p.percentLabel || p.label) + '</span>';
@@ -1150,7 +1164,7 @@ NX.renderStageCart = function () {
   stageCart.forEach((c, i) => {
     const bf = c.baseFlag || (() => { const ac = NX.courseForStage(c); return ac ? baseFlag(ac) : 'rx'; })();
     const aFlags = allowedFlags(bf);
-    if (!aFlags.includes(c.flag)) { c.flag = aFlags[0]; store.set('stageCart', stageCart); }
+    if (!aFlags.includes(c.flag)) { c.flag = aFlags[0]; c.zy = NX.draftRank(c.flag, c.zy); store.set('stageCart', stageCart); }
     const g = groupMap.get(c.code) || { code: c.code, name: c.name, credits: c.credits || 0, entries: [] };
     g.entries.push({ c, i, aFlags });
     if (!g.credits && c.credits) g.credits = c.credits;
@@ -1162,8 +1176,7 @@ NX.renderStageCart = function () {
   el.innerHTML = groups.map(g => {
     const multi = g.entries.length > 1;
     const rowsHtml = g.entries.map(({ c, i, aFlags }) => {
-      const flOpts = aFlags.map(f => '<option value="' + f + '"' + (c.flag === f ? ' selected' : '') + '>' + (f === 'bx' ? '必修' : f === 'xx' ? '限选' : f === 'rx' ? '任选' : '体育') + '</option>').join('');
-      const zyOpts = [1, 2, 3].map(z => '<option value="' + z + '"' + (c.zy === z ? ' selected' : '') + '>' + z + '志愿</option>').join('');
+      const { locked, flOpts, zyOpts } = NX.draftSelectOptions(c, aFlags);
       const prob = NX.stageProbHtml(c);
       const stBadge = NX.stageStatusBadgeHtml(NX.stageStatusOf(c));
       return '<div class="nx-stage-sec">' +
@@ -1177,8 +1190,8 @@ NX.renderStageCart = function () {
           '<button class="nx-stage-rm" data-idx="' + i + '" title="移出暂存箱">✕</button>' +
         '</div>' +
         '<div class="nx-stage-sec-controls">' +
-          '<select class="nx-stage-flag-sel nx-zy-select" data-idx="' + i + '">' + flOpts + '</select>' +
-          '<select class="nx-stage-zy-sel nx-zy-select" data-idx="' + i + '" title="暂存方案志愿" aria-label="暂存方案志愿">' + zyOpts + '</select>' +
+          '<select class="nx-stage-flag-sel nx-zy-select"' + locked + ' data-idx="' + i + '">' + flOpts + '</select>' +
+          '<select class="nx-stage-zy-sel nx-zy-select"' + locked + ' data-idx="' + i + '" title="暂存方案志愿" aria-label="暂存方案志愿">' + zyOpts + '</select>' +
           NX.volunteerControlsHtml(NX.getCourse(c.code, c.seq)) +
         '</div>' +
       '</div>';
@@ -1204,6 +1217,7 @@ NX.renderStageCart = function () {
     sel.onchange = () => {
       const i = parseInt(sel.dataset.idx);
       stageCart[i].flag = sel.value;
+      stageCart[i].zy = NX.draftRank(sel.value, stageCart[i].zy);
       store.set('stageCart', stageCart);
       NX.renderStageCart();
       if (state.previewMode === 'stage') renderPreviewTT(stageCart, $('nextthuxk-preview-info')?.textContent || '暂存区预览');
@@ -1212,7 +1226,7 @@ NX.renderStageCart = function () {
   el.querySelectorAll('.nx-stage-zy-sel').forEach(sel => {
     sel.onchange = () => {
       const i = parseInt(sel.dataset.idx);
-      stageCart[i].zy = parseInt(sel.value);
+      stageCart[i].zy = NX.ordinaryRank(sel.value);
       store.set('stageCart', stageCart);
       NX.renderStageCart();
       if (state.previewMode === 'stage') renderPreviewTT(stageCart, $('nextthuxk-preview-info')?.textContent || '暂存区预览');
@@ -1326,17 +1340,16 @@ NX.renderDrafts = function () {
       d.courses.forEach((c, ci) => {
         const bf = c.baseFlag || (() => { const ac = NX.courseForStage(c); return ac ? baseFlag(ac) : 'rx'; })();
         const aFlags = allowedFlags(bf);
-        if (!aFlags.includes(c.flag)) { c.flag = aFlags[0]; store.set('drafts', savedDrafts); }
-        const flOpts = aFlags.map(f => '<option value="' + f + '"' + (c.flag === f ? ' selected' : '') + '>' + (f === 'bx' ? '必修' : f === 'xx' ? '限选' : f === 'rx' ? '任选' : '体育') + '</option>').join('');
-        const zyOpts = [1, 2, 3].map(z => '<option value="' + z + '"' + (c.zy === z ? ' selected' : '') + '>' + z + '志愿</option>').join('');
+        if (!aFlags.includes(c.flag)) { c.flag = aFlags[0]; c.zy = NX.draftRank(c.flag, c.zy); store.set('drafts', savedDrafts); }
+        const { locked, flOpts, zyOpts } = NX.draftSelectOptions(c, aFlags);
         const prob = NX.draftCourseProbHtml(c);
         courseList += '<div class="nx-draft-row">' +
           '<span class="nx-jumpable nx-draft-cname" data-code="' + esc(c.code) + '" data-seq="' + esc(c.seq || '0') + '" data-teacher="' + esc(c.teacher || '') + '" data-time="' + esc(c.time || '') + '" title="点击按课号搜索此课程">' + esc(c.name) + '</span>' +
           '<span class="nx-stage-info">' + c.credits + '学分</span>' +
           NX.stageStatusBadgeHtml(NX.stageStatusOf(c)) +
           prob +
-          '<select class="nx-draft-flag nx-zy-select" data-di="' + di + '" data-ci="' + ci + '">' + flOpts + '</select>' +
-          '<select class="nx-draft-zy nx-zy-select" data-di="' + di + '" data-ci="' + ci + '" title="草稿方案志愿" aria-label="草稿方案志愿">' + zyOpts + '</select>' +
+          '<select class="nx-draft-flag nx-zy-select"' + locked + ' data-di="' + di + '" data-ci="' + ci + '">' + flOpts + '</select>' +
+          '<select class="nx-draft-zy nx-zy-select"' + locked + ' data-di="' + di + '" data-ci="' + ci + '" title="草稿方案志愿" aria-label="草稿方案志愿">' + zyOpts + '</select>' +
           '<button class="nx-draft-crm nx-stage-rm" data-di="' + di + '" data-ci="' + ci + '" title="从草稿移除">✕</button>' +
           NX.volunteerControlsHtml(NX.getCourse(c.code, c.seq)) + '</div>';
       });
@@ -1359,7 +1372,9 @@ NX.renderDrafts = function () {
   el.querySelectorAll('.nx-draft-flag').forEach(sel => {
     sel.onchange = () => {
       const di = parseInt(sel.dataset.di), ci = parseInt(sel.dataset.ci);
-      savedDrafts[di].courses[ci].flag = sel.value;
+      const item = savedDrafts[di].courses[ci];
+      item.flag = sel.value;
+      item.zy = NX.draftRank(sel.value, item.zy);
       store.set('drafts', savedDrafts);
       NX.renderDrafts();
       if (state.previewMode === 'draft' && state.previewDraftIdx === di) renderPreviewTT(savedDrafts[di].courses, '草稿「' + savedDrafts[di].name + '」预览');
@@ -1368,7 +1383,7 @@ NX.renderDrafts = function () {
   el.querySelectorAll('.nx-draft-zy').forEach(sel => {
     sel.onchange = () => {
       const di = parseInt(sel.dataset.di), ci = parseInt(sel.dataset.ci);
-      savedDrafts[di].courses[ci].zy = parseInt(sel.value);
+      savedDrafts[di].courses[ci].zy = NX.ordinaryRank(sel.value);
       store.set('drafts', savedDrafts);
       NX.renderDrafts();
       if (state.previewMode === 'draft' && state.previewDraftIdx === di) renderPreviewTT(savedDrafts[di].courses, '草稿「' + savedDrafts[di].name + '」预览');
@@ -1398,7 +1413,7 @@ NX.renderDrafts = function () {
         NX.switchRightTab && NX.switchRightTab('preview');
         return;
       }
-      state.stageCart = d.courses.map(c => ({ ...c, seq: c.seq || '0', flag: c.flag || 'bx', zy: c.zy || 3 }));
+      state.stageCart = d.courses.map(c => ({ ...c, seq: c.seq || '0', ...NX.draftChoice({ ...c, flag: c.flag || 'bx' }) }));
       store.set('stageCart', state.stageCart);
       NX.invalidatePreview();
       state.previewDraftIdx = -1;

@@ -351,7 +351,7 @@ NX.aiCourseJson = function (c) {
     time: c.time || '', attr: c.attr || '', typeLabel: c.typeLabel || '',
     remaining: c.remaining, capacity: c.capacity, available: !!c.available,
     selected: !!c.selected, isCandidate: !!c.isCandidate, staged,
-    zy: c.zy || undefined,
+    zy: NX.officialRank(c),
     tongshiGroup: c.tongshiGroup || undefined, courseFeature: c.courseFeature || undefined, grade: c.grade || undefined,
     note: c.xkTextNote || c.note || '',
     vol: (c.volCapacity !== undefined || c.volApplied !== undefined) ? {
@@ -529,9 +529,9 @@ NX.callAI = async function () {
       if ((c.attr === '必修' || NX.isSportsCourse(c)) && !candPool.some(x => x.code === c.code && NX.normSeq(x.seq || '0') === NX.normSeq(c.seq || '0'))) candPool.push(c);
     });
     const bxTyCourses = candPool.filter(c => c.attr === '必修' || NX.isSportsCourse(c)).map(c => NX.aiCourseJson(c));
-    const selectedInfo = allCourses.filter(c => c.selected).map(c => Object.assign(NX.aiCourseJson(c), { zy: c.zy }));
+    const selectedInfo = allCourses.filter(c => c.selected).map(c => NX.aiCourseJson(c));
     const selectedCredits = selectedInfo.reduce((s, c) => s + (c.credits || 0), 0);
-    const draftsInfo = savedDrafts.map(d => ({ name: d.name, courses: d.courses.map(c => ({ name: c.name, code: c.code, seq: c.seq, time: c.time, flag: c.flag, zy: c.zy, credits: c.credits })) }));
+    const draftsInfo = savedDrafts.map(d => ({ name: d.name, courses: d.courses.map(c => ({ name: c.name, code: c.code, seq: c.seq, time: c.time, ...NX.draftChoice(c), credits: c.credits })) }));
     const occupied = NX.aiOccupied(NX.getPreviewCourses());
 
     const prompt = '你是清华大学选课AI助手。请根据以下信息推荐最优选课方案，确保无时间冲突。\n\n' +
@@ -550,7 +550,7 @@ NX.callAI = async function () {
       '4. 对于任选课和通识课，不需要逐门搜索，只需根据已有课表的空闲时段给出选课方向建议即可。\n\n' +
       '返回纯JSON（不要markdown代码块），格式：\n' +
       '{"courses":[{"code":"课号","seq":"课序","name":"课名","credits":3,"time":"3-2(全周)","teacher":"教师","flag":"bx","zy":3,"reason":"推荐理由"}],"total_credits":30,"summary":"整体分析","suggestions":["对任选/通识课的建议"]}\n\n' +
-      'flag: bx=必修 xx=限选 rx=任选 ty=体育。zy: 志愿号1-3。结果将直接存入暂存草稿。';
+      'flag: bx=必修 xx=限选 rx=任选 ty=体育。zy: 志愿号1-3，已选的任选优先志愿保留 rx 和 0。结果将直接存入暂存草稿。';
 
     const schedule = await NX.requestAiJson({
       api: cfg.api,
@@ -568,7 +568,7 @@ NX.callAI = async function () {
       const ac = allCourses.find(x => x.code === c.code);
       return {
         code: c.code, seq: c.seq || '0', name: c.name || '', teacher: c.teacher || '',
-        time: c.time || '', credits: c.credits || 0, flag: c.flag || 'bx', zy: c.zy || 3,
+        time: c.time || '', credits: c.credits || 0, ...NX.draftChoice({ ...c, flag: c.flag || 'bx' }),
         baseFlag: c.baseFlag || (ac ? baseFlag(ac) : 'rx'),
       };
     });

@@ -76,7 +76,7 @@ NX.calcProb = function (course, flag, zy, currentZy) {
   const cap = parseInt(course.volCapacity || course.capacity || 0, 10) || 0;
   const rxV = NX.parseVolArr(course.volOptional);
   const unavailable = { prob: -1, label: '无数据', color: '#8c8c86' };
-  if (!cap || (zy === 0 && (flag !== 'rx' || !rxV?.priority))) return unavailable;
+  if (!cap || ![0, 1, 2, 3].includes(zy) || (zy === 0 && (flag !== 'rx' || !rxV?.priority))) return unavailable;
 
   // Published counts include the present choice. A move transfers one applicant
   // from the current rank to the target rank in the same track.
@@ -190,7 +190,7 @@ NX.selectedProbMeta = function (course) {
   const selected = NX.getCourse(course.code, course.seq) || course;
   const priority = selected.priorityVolunteer === true;
   const flag = priority ? 'rx' : NX.typeCodeToFlag(selected.typeCode || course.typeCode);
-  const zy = priority ? 0 : selected.zy || 3;
+  const zy = NX.officialRank(selected);
   const meta = NX.currentProbMeta(selected, flag, zy);
   return meta.prob >= 0 || selected === course ? meta : NX.currentProbMeta(course, flag, zy);
 };
@@ -225,7 +225,7 @@ NX.fullProbGrid = function (courseOrAc, flag, zy) {
       if (pri > 0 || current) {
         const p = NX.calcProb(courseOrAc, 'rx', 0);
         const priCls = p.prob < 0 ? ' is-muted' : p.prob >= 0.8 ? ' is-hi' : p.prob >= 0.5 ? ' is-mid' : ' is-low';
-        priNote = '<div class="nx-pm-pri">任选优先志愿：<strong class="nx-pm-val' + priCls + '"' + (current ? ' aria-current="true"' : '') + '>' + p.label + (current ? mark : '') + '</strong>' + (p.ratioLabel && p.ratioLabel !== '无数据' ? ' <span>(' + p.ratioLabel + ')</span>' : '') + '</div>';
+        priNote = '<div class="nx-pm-pri" title="按普通志愿提交后，符合条件的任选课由教务系统自动调整为优先志愿">任选优先志愿：<strong class="nx-pm-val' + priCls + '"' + (current ? ' aria-current="true"' : '') + '>' + p.label + (current ? mark : '') + '</strong>' + (p.ratioLabel && p.ratioLabel !== '无数据' ? ' <span>(' + p.ratioLabel + ')</span>' : '') + '</div>';
       }
     }
     cellsHtml.push('<span class="nx-pm-flag">' + NX.flagName(f) + '</span>');

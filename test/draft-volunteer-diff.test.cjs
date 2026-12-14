@@ -26,6 +26,7 @@ function loadState() {
     Set,
     Promise,
   });
+  vm.runInContext(fs.readFileSync(path.join(root, 'src/data.js'), 'utf8'), context, { filename: 'src/data.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'src/state.js'), 'utf8'), context, { filename: 'src/state.js' });
   return { NX, confirmations };
 }
@@ -86,9 +87,9 @@ test('identical selected courses produce no actions', () => {
   assert.equal(out.toSubmit.length, 0);
 });
 
-test('unknown current volunteer (zero) is never adjusted blindly', () => {
+test('unknown current volunteer (null) is never adjusted blindly', () => {
   const out = diff(
-    [{ code: '10431295', seq: '0', zy: 0 }],
+    [{ code: '10431295', seq: '0', zy: null }],
     [],
     [{ code: '10431295', seq: '0', zy: 1 }]
   );
@@ -190,4 +191,31 @@ test('a candidate queue course with a changed volunteer still reports identical'
   const last = calls.results[calls.results.length - 1];
   assert.equal(last.ok, true);
   assert.match(last.msg, /一致/);
+});
+
+test('official priority survives draft promotion without changing or resubmitting its rank', async () => {
+  const current = [{ code: '30240573', seq: '02', zy: 0, priorityVolunteer: true }];
+  for (const zy of [0, '0', 3]) {
+    const { calls } = await promote(current, [], [{ code: '30240573', seq: '2', flag: 'rx', zy }]);
+    assert.equal(calls.results.at(-1).ok, true);
+    assert.deepEqual([calls.drops, calls.submits, calls.change], [[], [], []]);
+  }
+});
+
+test('unconfirmed priority stops before any draft changes, including unrelated drops', async () => {
+  const draft = [{ code: '40240513', seq: '1', flag: 'rx', zy: 0 }];
+  for (const prev of [[], [{ ...draft[0], zy: 2 }], [{ ...draft[0], zy: 0 }]]) {
+    const { calls, confirmations } = await promote([...prev, { code: 'keep', seq: '1', zy: 1 }], [], draft);
+    assert.match(calls.results.at(-1).msg, /任选优先/);
+    assert.deepEqual([calls.drops, calls.submits, calls.change, confirmations], [[], [], [], []]);
+  }
+});
+
+test('an unknown new rank blocks changes before any withdrawal, an unknown retained rank is untouched', async () => {
+  const current = [{ code: 'a', seq: '1', zy: 2 }];
+  const unknown = { code: 'b', seq: '1', flag: 'rx', zy: null };
+  const { calls, confirmations } = await promote(current, [], [unknown]);
+  assert.match(calls.results.at(-1).msg, /填写/);
+  assert.deepEqual([calls.drops, calls.submits, calls.change, confirmations], [[], [], [], []]);
+  assert.equal(diff(current, [], [{ ...unknown, code: 'a' }]).toAdjustSel.length, 0);
 });

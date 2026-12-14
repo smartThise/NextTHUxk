@@ -5,6 +5,22 @@ var NX = NX || {};
 
 // ─── Parsing Helpers ──────────────────────────────────────────
 
+// 志愿统一为 0（任选优先）、1/2/3（普通）、null（未知或未选）。
+// 教务原始数字 0 可能只是占位，只有看到优先标记才把它解析为优先。
+NX.ordinaryRank = function (value) {
+  if (typeof value === 'string' && /^[123]$/.test(value)) return Number(value);
+  return [1, 2, 3].includes(value) ? value : null;
+};
+
+NX.draftRank = function (flag, value) {
+  if (flag === 'rx' && (value === 0 || value === '0')) return 0;
+  return NX.ordinaryRank(value);
+};
+
+NX.officialRank = function (row) {
+  return row?.priorityVolunteer === true ? 0 : NX.ordinaryRank(row?.zy);
+};
+
 // 本校课学分取课号末位（纯数字课号）；PK/GPK/BW 外校前缀课号用表内解析值
 NX.creditsOf = function (code, fallback) {
   return /^\d+$/.test(code || '') ? parseInt(code.slice(-1)) || 0 : (fallback || 0);
@@ -136,7 +152,7 @@ NX.parseCatalog = function (doc) {
       capacity: bksCap,
       remaining: bksRem,
       available: bksRem > 0,
-      selected: false,
+      selected: false, zy: null,
       queue: '',
       group: cell(ix('department')),
       attr: attrCell || '',   // v1.5.0 行内扫描（data.js:24 同款）——培养方案外的课不再塌成「任选」
@@ -1060,7 +1076,11 @@ NX.pollUntil = async function (fn, delay, tries) {
 NX.submitCourse = async function (code, seq, zy, flag) {
   const { state, fetchFormSubmit, fetchSelectedCourses } = NX;
   const { SEM, BASE } = state;
-  zy = zy || 3;
+  if (flag === 'rx' && (zy === 0 || zy === '0')) {
+    return { ok: false, msg: '任选优先志愿由教务认定，不能作为普通志愿提交' };
+  }
+  zy = NX.ordinaryRank(zy);
+  if (zy === null) return { ok: false, msg: '请先选择第一、第二或第三志愿' };
   flag = flag || 'bx';
   const mSearch = { bx: 'bxSearch', xx: 'xxSearch', rx: 'rxSearch', ty: 'tySearch' }[flag] || 'bxSearch';
   const mVal = { bx: 'saveBxKc', xx: 'saveXxKc', rx: 'saveRxKc', ty: 'saveTyKc' }[flag] || 'saveBxKc';
@@ -1133,6 +1153,8 @@ NX.dropCourse = async function (code, seq) {
 };
 
 NX.changeVolunteer = async function (code, seq, targetZy) {
+  targetZy = NX.ordinaryRank(targetZy);
+  if (targetZy === null) return { ok: false, msg: '只能调整到第一、第二或第三志愿' };
   const { state, fetchFormSubmit } = NX;
   const { SEM, BASE } = state;
   const isCurrent = NX.semesterGuard();
@@ -1144,18 +1166,18 @@ NX.changeVolunteer = async function (code, seq, targetZy) {
   }, { isCurrent });
   if (!isCurrent()) return expired;
   if (!res.submitted && !res.unknown) return { ok: false, msg: res.msg || '志愿调整提交失败' };
-  let observed = 0;
+  let observed = null;
   const confirmed = await NX.pollUntil(async () => {
     if (!isCurrent()) return false;
     const selected = await NX.fetchSelectedCourses({ authoritativeOnly: true });
     if (!isCurrent()) return false;
     const row = selected.find(c => c.code === code && NX.normSeq(c.seq) === NX.normSeq(seq));
-    if (row?.zy > 0) observed = Number(row.zy);
+    observed = NX.officialRank(row);
     return observed === Number(targetZy);
   }, 500, 3);
   if (!isCurrent()) return expired;
   if (confirmed) return { ok: true, msg: '志愿已调整为第' + targetZy + '志愿' };
-  return { ok: false, msg: observed ? '志愿调整未确认，教务当前显示第' + observed + '志愿' : '暂未读到教务志愿结果，请刷新已选课程核对' };
+  return { ok: false, msg: observed === 0 ? '教务当前显示任选优先志愿' : observed ? '志愿调整未确认，教务当前显示第' + observed + '志愿' : '暂未读到教务志愿结果，请刷新已选课程核对' };
 };
 
 NX.fetchSelectedCourses = async function ({ authoritativeOnly = false } = {}) {
@@ -1172,7 +1194,7 @@ NX.fetchSelectedCourses = async function ({ authoritativeOnly = false } = {}) {
     while ((zm = zyRe.exec(html)) !== null) {
       const [_, code, seq, zy, typeCode, isSports] = zm;
       const typeLabel = isSports === '是' ? '体育' : ({ '006': '必修', '008': '限选', '007': '任选' }[typeCode] || '');
-      zyMap[code + '_' + seq] = { zy: parseInt(zy), typeCode, typeLabel };
+      zyMap[code + '_' + seq] = { zy: NX.ordinaryRank(zy), typeCode, typeLabel };
     }
     const rows = doc.querySelectorAll('tr.trr2');
     const selected = [];
@@ -1190,10 +1212,10 @@ NX.fetchSelectedCourses = async function ({ authoritativeOnly = false } = {}) {
       const zyInfo = zyMap[code + '_' + seq] || {};
       const cell2 = cell(2) || '';
       const zyFromCell = cell2.match(/第\s*([一二三123])\s*志愿/);
-      const cellZy = zyFromCell ? ({ '一': 1, '二': 2, '三': 3 }[zyFromCell[1]] || Number(zyFromCell[1])) : 0;
+      const cellZy = zyFromCell ? ({ '一': 1, '二': 2, '三': 3 }[zyFromCell[1]] || Number(zyFromCell[1])) : null;
       const isSportsCourse = !cell(1) && zyFromCell;
-      const priorityVolunteer = cell2.includes('优先志愿') && (cell(1) === '任选' || zyInfo.typeCode === '007');
-      const zyNum = priorityVolunteer ? 0 : (cellZy || zyInfo.zy || 0);
+      const priorityVolunteer = /^(?:任选)?优先志愿$/.test(cell2.replace(/\s/g, '')) && (cell(1) === '任选' || zyInfo.typeCode === '007');
+      const zyNum = priorityVolunteer ? 0 : (cellZy ?? zyInfo.zy ?? null);
       const typeLabel = isSportsCourse ? '体育' : (cell(1) || zyInfo.typeLabel || '');
       // 2026-2027-1 起已选表列序变更（OneTHU 样本实证）：课号独立成列 →
       // cell(3)=课号、cell(4)=课名。自适应取第一个非纯数字候选格，新旧列序
@@ -1239,7 +1261,7 @@ NX.fallbackSelectedFromLevelTable = async function () {
     out.push({
       code, seq, name: '', teacher: '', time: '', credits: NX.lastDigitCredits(code) ?? 0,
       typeLabel: info.typeLabel, typeCode: info.typeCode || '',
-      zy: 0, fromLevelTable: true,
+      zy: null, fromLevelTable: true,
     });
   }
   console.log(NX.TAG, 'selected fallback (level table):', out.length);
@@ -1424,12 +1446,14 @@ NX.fetchCandidateCourses = async function () {
         // 放宽 trr[12] 是为了防新学期改行类，但 trr1=表头（OneTHU 样本同证）
         // ——「课号/课程名称」是中文照样过上面的非空校验。课号必须码型。
         if (!/^[A-Za-z0-9]+$/.test(code) || !/\d/.test(code)) continue;
-        const zyNum = zyStr.match(/第([一二三1-3])志愿/);   // 一二三/1-3 两种写法都收
+        const priorityVolunteer = typeLabel === '任选' && /^(?:任选)?优先志愿$/.test(zyStr.replace(/\s/g, ''));
+        const zyNum = zyStr.match(/第\s*([一二三1-3])\s*志愿/);   // 一二三/1-3 两种写法都收
         const typeCode = typeLabel === '必修' ? '006' : typeLabel === '限选' ? '008' : typeLabel === '体育' ? 'ty' : '007';
         out.push({
           code, seq: seq || '0', name, teacher, time,
           credits: NX.lastDigitCredits(code) ?? 0, typeLabel, typeCode,
-          zy: zyNum ? ({ '一': 1, '二': 2, '三': 3 }[zyNum[1]] || parseInt(zyNum[1]) || 3) : 3,
+          priorityVolunteer,
+          zy: priorityVolunteer ? 0 : zyNum ? ({ '一': 1, '二': 2, '三': 3 }[zyNum[1]] || Number(zyNum[1])) : null,
           queueTotal, myPos,
           isCandidate: true,
           selected: false,
@@ -1636,7 +1660,7 @@ NX.parseTabGrid = function (html, attr) {
         time: cells[6] || '', teacher: cells[7] || '',
         credits: NX.creditsOf(code, parseFloat(cells[8]) || 0),
         capacity: 0, remaining: 0, available: true,   // 页签行无余量列——未知≠已满，按需补拉会填
-        selected: false, queue: '', group: '', note: '', xkTextNote: '',
+        selected: false, zy: null, queue: '', group: '', note: '', xkTextNote: '',
         partial: true,   // OneTHU 同款标记：元数据未由全量目录补全
       });
     }
@@ -1735,7 +1759,7 @@ NX.parseTimetableCandidates = function (html) {
       zyStr: '',
       code, name, seq: '0', queueTotal: 0, myPos: 0,
       time: slotStr, teacher: parts[0] || '',
-      credits: NX.lastDigitCredits(code) ?? 0, typeCode: '007', zy: 3,
+      credits: NX.lastDigitCredits(code) ?? 0, typeCode: '007', zy: null,
       isCandidate: true, selected: false,
     });
   }

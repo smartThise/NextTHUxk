@@ -245,7 +245,7 @@ flag 四值：`bx` 必修 / `xx` 限选 / `rx` 任选 / `ty` 体育。
 |---|---|---|
 | `selected` | fetchSelectedCourses / resolveCourseZy / 搜索结果标记 | 是否已选 |
 | `isCandidate` | fetchCandidateCourses / syncQueueAndVol | 是否候补队列课 |
-| `zy` | number | 志愿号 1-3（0=未知/未选） |
+| `zy` | number 或 null | 0 仅代表任选优先，1–3 为普通志愿，未知或未选用 null |
 | `typeCode` | string | 教务类型码：`'006'` 必修 / `'008'` 限选 / `'007'` 任选 / `'ty'` 体育 |
 | `typeLabel` | string | 类型中文名（必修/限选/任选/体育） |
 | `fromLevelTable` | bool | 已选兜底来源标记（一级课表重建，缺名称/时间/学分） |
@@ -366,7 +366,7 @@ flag 四值：`bx` 必修 / `xx` 限选 / `rx` 任选 / `ty` 体育。
   code, seq, name, teacher,
   time, credits,
   flag,        // 提交类型 bx/xx/rx/ty（用户可选，受 allowedFlags 约束）
-  zy,          // 志愿号 1-3
+  zy,          // 任选优先 0，普通志愿 1–3，未知 null
   baseFlag,    // 课程本身的类型（迁移/约束基准；旧数据缺失时迁移补 'rx'）
   note,        // 外校真实时间载体（课表预览 clockRangesOf 用）
 }
@@ -402,7 +402,7 @@ flag 四值：`bx` 必修 / `xx` 限选 / `rx` 任选 / `ty` 体育。
 
 ### 6.5 zyCache 条目（storage `zyCache`）
 
-键 = `code_seq`：
+键 = `code_seq`。未知值为 `null`。旧版排队阶段的未确认默认档位会清空。只有教务页明确标为任选优先时才可确认优先资格。
 
 ```js
 { zy, typeCode, typeLabel,

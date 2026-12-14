@@ -720,6 +720,10 @@ async function renderStageAndDrafts() {
   state.savedDrafts.forEach(d => d.courses.forEach(c => {
     if (!c.baseFlag) { const ac = state.allCourses.find(x => x.code === c.code); c.baseFlag = ac ? baseFlag(ac) : 'rx'; migrated = true; }
   }));
+  if (NX.normalizeDraftRanks(state.stageCart)) migrated = true;
+  for (const draft of state.savedDrafts) {
+    if (NX.normalizeDraftRanks(draft.courses)) migrated = true;
+  }
   // 学分规则迁移：本校课快照学分全量重算为课号末位（外校课保留旧值）
   if (NX.migrateStageCredits(state.stageCart, state.savedDrafts)) migrated = true;
   if (migrated) { store.set('stageCart', state.stageCart); store.set('drafts', state.savedDrafts); }

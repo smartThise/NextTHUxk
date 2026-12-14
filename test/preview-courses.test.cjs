@@ -196,3 +196,96 @@ test('saved favorites survive reload and stay scoped to a semester and section',
   await openSemester('2026-2027-1');
   assert.equal(NX.favoriteCourses().length, 0);
 });
+
+test('priority ranks round-trip through import, stage, preview and drafts', () => {
+  const { NX } = load();
+  const el = () => ({ innerHTML: '', querySelectorAll: () => [], querySelector: () => null });
+  const stage = el(), drafts = el();
+  const rows = ['30240573', '40240513'].map((code, i) => ({
+    ...course(code, '一', '0,0,0'), seq: String(2 - i), typeCode: '007', flag: 'rx', baseFlag: 'rx',
+    selected: true, priorityVolunteer: true, zy: 0, volElective: '0,0,0', volOptional: '(20)0,0,200',
+  }));
+  Object.assign(NX.state, { allCourses: rows, stageCart: [], expandedDraft: 0,
+    $: id => ({ 'nextthuxk-stage-list': stage, 'nextthuxk-drafts': drafts })[id] || null });
+  Object.assign(NX, { store: { set() {} }, scheduleProbBackfill() {}, showXkResult(r) { assert.ok(r.ok, r.msg); } });
+  NX.importToStage(JSON.stringify({ courses: rows.map((r, i) =>
+    ({ code: r.code, name: r.name, seq: '0' + r.seq, flag: 'rx', baseFlag: 'rx', zy: i ? '0' : 0 })) }));
+  assert.deepEqual(Array.from(NX.state.stageCart, c => c.zy), [0, 0]);
+  NX.state.savedDrafts = [{ name: 'C', createdAt: 0, courses: NX.state.stageCart }];
+  NX.renderDrafts();
+  for (const block of [stage, drafts]) {
+    assert.equal(block.innerHTML.match(/value="0" selected>优先志愿/g)?.length, 2);
+    assert.equal(block.innerHTML.match(/nx-zy-select" disabled/g)?.length, 4);
+    assert.match(block.innerHTML, /100%/);
+  }
+  assert.equal(NX.draftChoice({ ...rows[0], zy: 3 }).zy, 0);
+  assert.equal(NX.draftChoice({ ...rows[0], seq: '99', zy: 3 }).zy, 3);
+});
+
+test('only explicit optional priority is rank zero in a draft', () => {
+  const { NX } = load();
+  for (const zy of [0, '0']) assert.equal(NX.draftRank('rx', zy), 0);
+  for (const zy of [null, undefined, '', false]) assert.equal(NX.draftRank('rx', zy), null);
+  for (const flag of ['bx', 'xx', 'ty']) assert.equal(NX.draftRank(flag, 0), null);
+  for (const zy of [1, 2, 3]) assert.equal(NX.draftRank('rx', String(zy)), zy);
+});
+
+test('an imported priority cannot fall through to an ordinary third-rank submission', async () => {
+  const { NX } = load();
+  NX.fetchFormSubmit = () => assert.fail('priority must not send a form');
+  for (const rank of [0, '0']) {
+    const result = await NX.submitCourse('40240513', '1', rank, 'rx');
+    assert.equal(result.ok, false);
+    assert.match(result.msg, /任选优先/);
+  }
+});
+
+test('raw zero without a priority label remains unknown, including probability and export', async () => {
+  const { NX } = load([{
+    querySelector: () => ({ getAttribute: () => 'fixture;40000100;1;' }),
+    querySelectorAll: () => ['', '任选', '', '40000100', '示例课程', '1', '1-1(全周)', '教师', '3']
+      .map(textContent => ({ textContent })),
+  }]);
+  NX.state.isZhjwxk = true;
+  NX.fetchPage = async () => '<script>const grid = [["40000100,1","0","007","否",""]];</script>';
+  const [c] = await NX.fetchSelectedCourses({ authoritativeOnly: true });
+  assert.equal(c.zy, null);
+  assert.equal(c.priorityVolunteer, false);
+  Object.assign(c, { flag: 'rx', selected: true, volOptional: '(5)10,10,10', volCapacity: 10 });
+  NX.state.allCourses = [c];
+  assert.equal(NX.selectedProbMeta(c).prob, -1);
+  assert.equal(NX.draftChoice(c).zy, null);
+  assert.match(NX.draftSelectOptions(c, ['rx']).zyOpts, /志愿未知/);
+  assert.doesNotMatch(NX.volunteerControlsHtml(c), /nx-vol-btn/);
+  assert.equal(NX.calcProb(c, 'rx', 0).prob, 1);
+});
+
+test('draft migration keeps optional priority zero and serializes unknown as null', () => {
+  const { NX } = load();
+  const courses = [{ flag: 'rx', zy: '0' }, { flag: 'ty', zy: 0 }, { flag: 'rx' },
+    { flag: 'bx', zy: '2' }, { flag: 'rx', zy: null }];
+  assert.equal(NX.normalizeDraftRanks(courses), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(courses)).map(c => c.zy), [0, null, null, 2, null]);
+  assert.equal(NX.normalizeDraftRanks(courses), false);
+});
+
+test('queue fallback never fabricates third choice or promotes unconfirmed cached zero', async () => {
+  const { NX } = load();
+  NX.state.isQueuePhase = true;
+  NX.fetchLevelTable = async () => ({});
+  const cache = { x_1: { zy: 3, confirmed: false }, y_1: { zy: 0, typeCode: '007', confirmed: false } };
+  const rows = ['x', 'y', 'z', 'unselected'].map(code => ({ code, seq: '1' }));
+  await NX.resolveCourseZy(rows, { x_1: { zy: null }, y_1: { zy: null },
+    z_1: { zy: 0, typeCode: '007', priorityVolunteer: true } }, cache);
+  assert.deepEqual(rows.map(c => c.zy), [null, null, 0, null]);
+  assert.deepEqual([cache.x_1.zy, cache.y_1.zy, cache.z_1.zy], [null, null, 0]);
+});
+
+test('unknown and priority never send an adjustment or a new registration', async () => {
+  const { NX } = load();
+  NX.fetchFormSubmit = () => assert.fail('must not submit a form');
+  for (const rank of [0, '0', null, undefined, '']) {
+    assert.equal((await NX.changeVolunteer('a', '1', rank)).ok, false);
+    assert.equal((await NX.submitCourse('a', '1', rank, 'rx')).ok, false);
+  }
+});
