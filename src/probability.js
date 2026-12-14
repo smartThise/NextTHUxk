@@ -244,12 +244,14 @@ NX.probBg = function (color) {
   return 'rgba(140,140,134,.10)';
 };
 
-NX.currentProbMeta = function (course, flag, zy) {
-  const p = NX.calcProb(course, flag, zy);
+NX.currentProbMeta = function (course, flag, zy, local = false) {
+  // 手填的是已选档位，按该档原人数估算，缺失档位不补算为 100%。
+  const p = NX.calcProb(course, flag, zy, local ? zy : undefined);
   return {
     ...p,
     flag,
     zy,
+    local,
     flagLabel: NX.flagName(flag),
     bg: NX.probBg(p.color),
   };
@@ -257,11 +259,12 @@ NX.currentProbMeta = function (course, flag, zy) {
 
 NX.selectedProbMeta = function (course) {
   const selected = NX.getCourse(course.code, course.seq) || course;
-  const priority = selected.priorityVolunteer === true;
-  const flag = priority ? 'rx' : NX.typeCodeToFlag(selected.typeCode || course.typeCode);
-  const zy = NX.officialRank(selected);
-  const meta = NX.currentProbMeta(selected, flag, zy);
-  return meta.prob >= 0 || selected === course ? meta : NX.currentProbMeta(course, flag, zy);
+  const mark = NX.localVolunteerRank(selected);
+  const flag = mark !== null || selected.typeCode || selected.typeLabel || selected.priorityVolunteer
+    ? NX.zyTypeOf(selected) : NX.zyTypeOf(course);
+  const zy = NX.officialRank(selected) ?? mark;
+  const meta = NX.currentProbMeta(selected, flag, zy, mark !== null);
+  return meta.prob >= 0 || selected === course ? meta : NX.currentProbMeta(course, flag, zy, mark !== null);
 };
 
 NX.currentProbLine = function (course, flag, zy) {
@@ -273,12 +276,13 @@ NX.currentProbLine = function (course, flag, zy) {
   return '<div class="nx-prob-line nx-current-prob" data-code="' + esc(course.code) + '" data-seq="' + esc(course.seq || '0') + '" data-flag="' + esc(flag) + '" data-zy="' + esc(zy) + '"><span class="nx-prob-label">当前选法</span><span class="nx-prob-pill' + pillClass + '" ' + pillStyle + '>' + esc(p.flagLabel) + ' · ' + p.zy + '志愿 · ' + (p.percentLabel || p.label) + detail + '</span></div>';
 };
 
-NX.fullProbGrid = function (courseOrAc, flag, zy) {
+NX.fullProbGrid = function (courseOrAc, flag, zy, local = false) {
   // 显示侧全开（用户十六报拍板）：志愿统计本就是全校公开数据（教务志愿
   // 查询页人人可看）——必修/限选/任选 三行永远全显，非池内课也能看别
   // 人的竞争；体育课走体育志愿单行。采用 OneTHU 整齐对齐的 3×3 概率矩阵。
   const aFlags = NX.isSportsCourse(courseOrAc) ? ['ty'] : ['bx', 'xx', 'rx'];
-  const mark = '<small class="nx-pm-marker">当前</small>';
+  const source = local ? '本地' : '当前';
+  const mark = '<small class="nx-pm-marker">' + source + '</small>';
   const cellsHtml = [
     '<span class="nx-pm-h">属性</span>',
     '<span class="nx-pm-h">1志愿</span>',
@@ -299,11 +303,11 @@ NX.fullProbGrid = function (courseOrAc, flag, zy) {
     }
     cellsHtml.push('<span class="nx-pm-flag">' + NX.flagName(f) + '</span>');
     for (let z = 1; z <= 3; z++) {
-      const p = NX.calcProb(courseOrAc, f, z);
+      const p = NX.calcProb(courseOrAc, f, z, local ? z : undefined);
       const toneCls = p.prob < 0 ? ' is-muted' : p.prob >= 0.8 ? ' is-hi' : p.prob >= 0.5 ? ' is-mid' : ' is-low';
       const title = p.prob >= 0 && p.ratioLabel ? (p.label + ' · ' + p.ratioLabel) : p.label;
       const current = f === flag && z === zy;
-      const hint = current ? '当前 · ' + NX.flagName(f) + ' · 第' + z + '志愿 · ' + title : title;
+      const hint = current ? source + ' · ' + NX.flagName(f) + ' · 第' + z + '志愿 · ' + title : title;
       cellsHtml.push('<span class="nx-pm-val' + toneCls + '" title="' + NX.esc(hint) + '"' + (current ? ' aria-current="true"' : '') + '>' + (p.prob >= 0 ? p.label : '—') + (current ? mark : '') + '</span>');
     }
   }

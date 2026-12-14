@@ -608,112 +608,73 @@ NX.showXkResult = function (res) {
   }, 2500);
 };
 
-// ─── Volunteer Confirmation Modal ─────────────────────────────
+// ─── 本地志愿标注（仅供显示，不能写入 zy / 草稿 / 调整请求） ───
 
-NX.showZyModal = function (missingZy) {
-  const { esc, state, courseFlag } = NX;
-  const $ = state.$;
-  return new Promise(resolve => {
-    const mask = $('nextthuxk-zy-modal');
-    const body = $('nextthuxk-zy-modal-body');
-    if (!mask || !body) { resolve(missingZy.map(() => null)); return; }
-    body.innerHTML = '<div class="nx-zy-hint">以下课程未能自动获取志愿信息，请手动确认：</div>' + missingZy.map((c, i) => {
-      const flag = courseFlag(c) === 'ty' ? '体育' : c.typeLabel || '?';
-      const curZy = NX.ordinaryRank(c.zy);
-      return '<div class="nx-zy-row">' +
-        '<span class="nx-zy-name">' + esc(c.name) + '</span>' +
-        '<span class="nx-zy-type">' + esc(flag) + '</span>' +
-        '<select class="nx-zy-select nx-zy-modal-sel" data-idx="' + i + '">' +
-        '<option value=""' + (curZy === null ? ' selected' : '') + '>志愿未知</option>' +
-        '<option value="1"' + (curZy === 1 ? ' selected' : '') + '>第1志愿</option>' +
-        '<option value="2"' + (curZy === 2 ? ' selected' : '') + '>第2志愿</option>' +
-        '<option value="3"' + (curZy === 3 ? ' selected' : '') + '>第3志愿</option>' +
-        '</select></div>';
-    }).join('');
-    mask.classList.add('show');
-    const finish = () => {
-      mask.classList.remove('show');
-      const values = [];
-      body.querySelectorAll('.nx-zy-modal-sel').forEach(sel => values.push(NX.ordinaryRank(sel.value)));
-      resolve(values);
-    };
-    $('nextthuxk-zy-modal-ok').onclick = finish;
-    $('nextthuxk-zy-modal-close').onclick = () => {
-      mask.classList.remove('show');
-      resolve(missingZy.map(() => null));
-    };
-  });
+let markLoad;
+const markKey = c => NX.SP + 'volunteerMark:' + NX.state.SEM + ':' + NX.zyTypeOf(c) + ':' + NX.favoriteKey(c);
+
+NX.canMarkVolunteer = c => !!(NX.state.SEM && !NX.state.semesterLoading && !NX.state.isQueuePhase &&
+  c?.selected && !c.isCandidate && NX.officialRank(c) === null);
+
+NX.localVolunteerRank = function (c) {
+  if (!NX.canMarkVolunteer(c)) return null;
+  return NX.draftRank(NX.zyTypeOf(c), NX.state.volunteerMarks?.[markKey(c)]);
+};
+
+NX.loadVolunteerMarks = async function (courses) {
+  const { state } = NX;
+  const isCurrent = NX.semesterGuard();
+  const load = markLoad = { changed: {} };
+  const keys = courses.filter(c => c.selected && NX.officialRank(c) === null).map(markKey);
+  const marks = {};
+  try {
+    if (state.SEM && keys.length) Object.assign(marks, await NX.browser.storage.local.get(keys));
+  } catch (err) {
+    console.warn(NX.TAG, '本地志愿标注读取失败', err);
+    Object.assign(marks, state.volunteerMarks);
+  }
+  if (load !== markLoad) return;
+  markLoad = null;
+  if (isCurrent()) state.volunteerMarks = Object.assign(marks, load.changed);
+};
+
+// 只写发生变化的教学班。清除写 null，与其他标注一并原子保存。
+NX.saveVolunteerMarks = async function (edits) {
+  const { state } = NX;
+  const isCurrent = NX.semesterGuard();
+  const patch = {};
+  for (const { course, rank } of edits) {
+    const current = NX.getCourse(course.code, course.seq);
+    if (!NX.canMarkVolunteer(current) || current !== course ||
+        (rank !== null && NX.draftRank(NX.zyTypeOf(current), rank) !== rank)) {
+      throw new Error('已选课程或志愿有变化，请重新打开标注');
+    }
+    patch[markKey(current)] = rank;
+  }
+  if (!Object.keys(patch).length) return;
+  await NX.browser.storage.local.set(patch);
+  if (!isCurrent()) return;
+  if (markLoad) Object.assign(markLoad.changed, patch);
+  Object.assign(state.volunteerMarks, patch);
 };
 
 // ─── Resolve Course ZY (志愿信息) ─────────────────────────────
 
-NX.resolveCourseZy = async function (courses, selMap, zyCache) {
-  const { state, store, fetchLevelTable, showZyModal } = NX;
-  const { isQueuePhase } = state;
-  let cacheUpdated = false;
-  // 旧缓存未确认的第三志愿来自排队阶段的默认值，不能视为实际填报。
-  for (const entry of Object.values(zyCache)) {
-    if (!entry || typeof entry !== 'object') continue;
-    const rank = entry.confirmed && entry.typeCode === '007' && entry.zy === 0
-      ? 0 : entry.confirmed ? NX.ordinaryRank(entry.zy) : null;
-    if (entry.zy !== rank) { entry.zy = rank; cacheUpdated = true; }
-  }
-  const missingZy = [];
-  let levelMap = null;
-  let selectedChanged = false;
+// 缺少档位时只补课程属性。旧 zyCache 没有学期且混有手填值，不能当作教务记录。
+NX.resolveCourseZy = async function (courses, selMap) {
+  const { state } = NX;
   for (const c of courses) {
-    const key = c.code + '_' + (c.seq || '0');
-    const s = selMap[key] || selMap[c.code + '_' + NX.normSeq(c.seq)];
-    if (c.selected !== !!s || c.zy !== NX.officialRank(s)) selectedChanged = true;
-    c.selected = !!s;
-    c.priorityVolunteer = s?.priorityVolunteer === true;
-    c.withdrawLocked = s?.withdrawLocked === true;
-    if (s) {
-      const rank = NX.officialRank(s);
-      if (rank !== null) {
-        c.zy = rank; c.typeCode = s.typeCode; c.typeLabel = s.typeLabel;
-        zyCache[key] = { zy: rank, typeCode: s.typeCode, typeLabel: s.typeLabel, confirmed: true };
-        cacheUpdated = true;
-      } else {
-        const cached = zyCache[key];
-        if (cached && cached.zy > 0 && cached.confirmed) {
-          c.zy = cached.zy; c.typeCode = cached.typeCode; c.typeLabel = cached.typeLabel;
-        } else {
-          if (!levelMap) levelMap = await fetchLevelTable();
-          const lt = levelMap[key];
-          if (lt) { c.typeCode = lt.typeCode; c.typeLabel = lt.typeLabel; }
-          else { c.typeCode = s.typeCode; c.typeLabel = s.typeLabel; }
-          c.zy = null;
-          missingZy.push(c);
-        }
-      }
-    } else {
-      c.zy = null; c.typeCode = ''; c.typeLabel = '';
-    }
+    const key = NX.favoriteKey(c);
+    const selected = selMap[key];
+    c.selected = !!selected;
+    c.zy = NX.officialRank(selected);
+    c.priorityVolunteer = selected?.priorityVolunteer === true;
+    c.withdrawLocked = selected?.withdrawLocked === true;
+    const type = selected && c.zy === null ? state.levelMap?.[key] || selected : selected;
+    c.typeCode = type?.typeCode || '';
+    c.typeLabel = type?.typeLabel || '';
   }
-  if (missingZy.length) {
-    if (isQueuePhase) {
-      missingZy.forEach(c => {
-        c.zy = null;
-        zyCache[c.code + '_' + (c.seq || '0')] = { zy: null, typeCode: c.typeCode, typeLabel: c.typeLabel, confirmed: false };
-      });
-      cacheUpdated = true;
-      if (selectedChanged) NX.state.selVersion = (NX.state.selVersion || 0) + 1;
-      return cacheUpdated;
-    }
-    const values = await showZyModal(missingZy);
-    missingZy.forEach((c, i) => {
-      if (values[i] > 0) {
-        c.zy = values[i];
-        // #36-4：用户在弹窗里亲手选过 = 本课号志愿已确认，永不再问
-        //（旧版 confirmed:false → 每次 refreshSelected 都重新弹，操作一次弹一次）
-        zyCache[c.code + '_' + (c.seq || '0')] = { zy: c.zy, typeCode: c.typeCode, typeLabel: c.typeLabel, confirmed: true, confirmedAt: Date.now() };
-        cacheUpdated = true;
-      }
-    });
-  }
-  if (selectedChanged) NX.state.selVersion = (NX.state.selVersion || 0) + 1;
-  return cacheUpdated;
+  await NX.loadVolunteerMarks(courses);
 };
 
 // 连续选退时按成功回执的顺序核对，防止较慢的旧列表覆盖新状态。
@@ -729,18 +690,17 @@ NX.refreshSelected = function (options) {
 };
 
 NX.readSelectionAfterChange = async function ({ preservePreview = false, authoritativeOnly = false, changedCourse, expected } = {}) {
-  const { state, store, fetchSelectedCourses, fetchCandidateCourses, resolveCourseZy, filterCourses, renderPreviewTT } = NX;
+  const { state, fetchSelectedCourses, fetchCandidateCourses, resolveCourseZy, filterCourses, renderPreviewTT } = NX;
   const { allCourses, SEM } = state;
   const guard = NX.semesterGuard();
   const isCurrent = () => guard() && allCourses === state.allCourses;
   // 选退课/退队后整体课表必变，弃缓存重拉正源（#46）
   if (!authoritativeOnly && NX.invalidateWholeTT) NX.invalidateWholeTT();
   // 重新获取已选课程
-  let [selected, candidates, levelMap, cachedZy] = await Promise.all([
+  let [selected, candidates, levelMap] = await Promise.all([
     fetchSelectedCourses({ authoritativeOnly }),
     fetchCandidateCourses().catch(() => state.candidateCourses),
     NX.fetchLevelTable ? NX.fetchLevelTable().catch(() => state.levelMap || {}) : state.levelMap,
-    store.get('zyCache'),
   ]);
   // 少数回执先于教务名单生效；仅在对应班次尚未同步时才重读。
   if (expected && changedCourse) {
@@ -767,10 +727,7 @@ NX.readSelectionAfterChange = async function ({ preservePreview = false, authori
   // 类型源失效重拉（学期内教务可能调整类型标记；1 请求）
   state.levelMap = levelMap;
   NX.applyLevelMap(allCourses);
-  const zyCache = cachedZy || {};
-  const cacheUpdated = await resolveCourseZy(allCourses, selMap, zyCache);
-  if (!isCurrent()) return;
-  if (cacheUpdated) await store.set('zyCache', zyCache);
+  await resolveCourseZy(allCourses, selMap);
   // 重新获取候补队列（排队选课后状态会变化）
   if (!isCurrent()) return;
   state.candidateCourses = candidates;

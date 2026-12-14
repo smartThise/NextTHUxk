@@ -257,7 +257,8 @@ NX.typeCodeToFlag = function (typeCode) {
 
 NX.zyTypeOf = function (course) {
   if (course.priorityVolunteer) return 'rx';
-  if ((course.typeLabel === '体育' || course.typeCode === 'ty') && !NX.NOT_SPORTS_NAME.test(course.name || '')) return 'ty';
+  if ((course.typeLabel === '体育' || course.typeCode === 'ty' || (!course.typeCode && !course.typeLabel)) &&
+      NX.isSportsCourse(course)) return 'ty';
   return { '006': 'bx', '008': 'xx', '007': 'rx' }[course.typeCode]
     || { '必修': 'bx', '限选': 'xx', '任选': 'rx' }[course.typeLabel || course.attr] || 'bx';
 };
@@ -1264,7 +1265,7 @@ NX.fetchSelectedCourses = async function ({ authoritativeOnly = false } = {}) {
     if (authoritativeOnly) return selected;
     if (!selected.length) {
       // 兜底（v1.4.9）：已选查询页拿不到行（选课阶段切换/页面变更/WebVPN）时，
-      // 改用一级课表重建已选清单（code+seq+类型全集，志愿号走 zyCache/手填）
+      // 改用一级课表重建已选清单（code+seq+类型全集，志愿号留空，本地标注仅用于估算）
       console.warn(NX.TAG, 'yxSearchTab empty → falling back to level table');
       return await NX.overrideFromWholeTT(await NX.fallbackSelectedFromLevelTable());
     }
