@@ -469,7 +469,10 @@ NX.launch = async function launch() {
     const SEM0 = state.SEM;
     if (!isCurrent()) return;
     await store.set('sem', SEM0);
-    await NX.loadFavorites(SEM0).catch(e => console.warn(TAG, '收藏读取失败', e));
+    await Promise.all([
+      NX.loadFavorites(SEM0).catch(e => console.warn(TAG, '收藏读取失败', e)),
+      NX.loadVolunteerLocks(),
+    ]);
     let sd = await store.get('staticData');
     if (!isCurrent()) return;
     if (sd && sd.ver !== DATA_VER) {
@@ -810,6 +813,7 @@ NX.startVolAutoSync = function () {
 
 // ─── Event Bindings ───────────────────────────────────────────
 NX.browser.storage.onChanged?.addListener(NX.favoriteStorageChanged);
+NX.browser.storage.onChanged?.addListener(NX.volunteerLocksChanged);
 NX.refreshFavoriteControls = function () {
   if (shadow.querySelector('.nx-chip.on')?.dataset.f === 'favorites') { filterCourses(); return; }
   shadow.querySelectorAll('.nx-favorite').forEach(btn => {

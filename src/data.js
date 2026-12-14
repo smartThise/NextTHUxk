@@ -256,8 +256,10 @@ NX.typeCodeToFlag = function (typeCode) {
 };
 
 NX.zyTypeOf = function (course) {
+  if (course.priorityVolunteer) return 'rx';
   if ((course.typeLabel === '体育' || course.typeCode === 'ty') && !NX.NOT_SPORTS_NAME.test(course.name || '')) return 'ty';
-  return { '006': 'bx', '008': 'xx', '007': 'rx' }[course.typeCode] || 'bx';
+  return { '006': 'bx', '008': 'xx', '007': 'rx' }[course.typeCode]
+    || { '必修': 'bx', '限选': 'xx', '任选': 'rx' }[course.typeLabel || course.attr] || 'bx';
 };
 
 // ─── Data Fetching ────────────────────────────────────────────
@@ -616,25 +618,17 @@ NX.normSeq = function (s) { return String(parseInt(s, 10) || 0); };
 // 志愿数据合并进池行（卡片概率/暂存概率网格用）
 // 段匹配规则（用户实锤「5/2」张冠李戴事故）：志愿统计页的课序号与选课页
 // 前导零不一致（存档 Ty 行 "10720011","1" vs 一级课表/搜索行 "01"）——
-// ① 原始键 ② 归一化键（parseInt 去前导零）③ 逐行归一比对；
-// 段对不上且该课多段时**宁缺毋滥**（旧 byCode 任意取首段 = 拿别的班的
-// 容量/报名人数冒充本班——卡片出现莫名其妙的比例），单段才允许回退。
+// 两个统计解析器都按归一化课序建键。部分响应可能只含同课号的一个班。
 NX.applyVolunteer = function (courses, volData) {
-  const byCodeAll = {};
-  for (const v of Object.values(volData || {})) (byCodeAll[v.code] = byCodeAll[v.code] || []).push(v);
-  const norm = s => String(parseInt(s, 10) || 0);
   (courses || []).forEach(c => {
-    const rows = byCodeAll[c.code] || [];
-    let v = volData[c.code + '_' + (c.seq || '0')]
-      || volData[c.code + '_' + norm(c.seq)]
-      || rows.find(r => norm(r.seq) === norm(c.seq))
-      || (rows.length === 1 ? rows[0] : null);   // 多段不盲配
+    const v = volData?.[c.code + '_' + NX.normSeq(c.seq)];
     if (v) {
       c.volRequired = v.volRequired; c.volElective = v.volElective; c.volOptional = v.volOptional;
       c.volSports = v.volSports || '';
       c.volCapacity = v.capacity; c.volApplied = v.applied || 0;   // 不回退 c.capacity：缺志愿行=无数据，不是 0/N 宽松
     } else {
       c.volRequired = ''; c.volElective = ''; c.volOptional = ''; c.volSports = '';
+      delete c.volCapacity; delete c.volApplied;
     }
   });
   return courses;
@@ -1128,6 +1122,7 @@ NX.pollUntil = async function (fn, delay, tries) {
 
 NX.submitCourse = async function (code, seq, zy, flag) {
   const { state, fetchFormSubmit, fetchSelectedCourses } = NX;
+  if (state._applyingPlan) return { ok: false, msg: '请等待志愿调整完成后再选课' };
   const { SEM, BASE } = state;
   if (flag === 'rx' && (zy === 0 || zy === '0')) {
     return { ok: false, msg: '任选优先志愿由教务认定，不能作为普通志愿提交' };
@@ -1159,7 +1154,8 @@ NX.submitCourse = async function (code, seq, zy, flag) {
 };
 
 NX.dropCourse = async function (code, seq) {
-  const { state, fetchFormSubmit } = NX;
+  const { state, fetchFormSubmit, fetchSelectedCourses } = NX;
+  if (state._applyingPlan) return { ok: false, msg: '请等待志愿调整完成后再退课' };
   const { SEM, BASE } = state;
   const isSameSection = c => c.code === code && NX.normSeq(c.seq) === NX.normSeq(seq);
   if (state.allCourses.some(c => c.selected && c.withdrawLocked && isSameSection(c))) {
@@ -1227,7 +1223,7 @@ NX.fetchSelectedCourses = async function ({ authoritativeOnly = false } = {}) {
     while ((zm = zyRe.exec(html)) !== null) {
       const [_, code, seq, zy, typeCode, isSports] = zm;
       const typeLabel = isSports === '是' ? '体育' : ({ '006': '必修', '008': '限选', '007': '任选' }[typeCode] || '');
-      zyMap[code + '_' + seq] = { zy: NX.ordinaryRank(zy), typeCode, typeLabel };
+      zyMap[code + '_' + NX.normSeq(seq)] = { zy: NX.ordinaryRank(zy), typeCode, typeLabel };
     }
     const rows = doc.querySelectorAll('tr.trr2');
     const selected = [];
@@ -1242,7 +1238,7 @@ NX.fetchSelectedCourses = async function ({ authoritativeOnly = false } = {}) {
       const code = parts[1] || (withdrawLocked && /^\d{8}$/.test(cell(3)) ? cell(3) : '');
       const seq = parts[2] || (withdrawLocked && /^\d+$/.test(cell(5)) ? cell(5) : '');
       if (!code || !seq) return;
-      const zyInfo = zyMap[code + '_' + seq] || {};
+      const zyInfo = zyMap[code + '_' + NX.normSeq(seq)] || {};
       const cell2 = cell(2) || '';
       const zyFromCell = cell2.match(/第\s*([一二三123])\s*志愿/);
       const cellZy = zyFromCell ? ({ '一': 1, '二': 2, '三': 3 }[zyFromCell[1]] || Number(zyFromCell[1])) : null;
@@ -1586,6 +1582,8 @@ NX.applyLevelMap = function (rows) {
     const e = map[c.code + '_' + NX.normSeq(c.seq)];
     if (e) {
       if (e.attr) c.attr = e.attr;
+      // 一级课表是课程默认属性，已选课可能按其他允许的属性填报志愿。
+      if (c.selected && (c.priorityVolunteer || (c.zy > 0 && c.typeCode))) return;
       c.typeLabel = e.typeLabel;
       c.typeCode = e.typeCode;
     } else if (!c.attr && planAttr[c.code]) {

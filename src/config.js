@@ -53,6 +53,7 @@ NX.state = {
   stageCart: [],
   favorites: new Map(),
   favoritesSemester: '',
+  volunteerLocks: new Set(),
   savedDrafts: [],
   manualEvents: [],
   queueDataMap: {},
@@ -73,6 +74,7 @@ NX.setSemester = function (semester) {
   state.SEM = semester;
   state.semesterRevision++;
   state.semesterLoading = true;
+  state.volunteerLocks = new Set();
   NX.clearFavoriteDetails?.();
   state._volDepts = {};
   state._selVolTried = {};
