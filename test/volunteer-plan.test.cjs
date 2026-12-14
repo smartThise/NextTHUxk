@@ -259,3 +259,117 @@ test('the board keeps PE alternatives out of joint odds and shows unknown ranks 
   assert.equal(result.missing[0].from, null);
   assert.match(el.innerHTML, /志愿待确认/);
 });
+
+test('a margin counts additional same-rank applicants before the first lottery', () => {
+  const NX = loadNX();
+  for (let slots = 1; slots <= 30; slots++) {
+    for (let voters = 0; voters <= slots; voters++) {
+      const { safetyMargin } = NX.probResult(slots, voters);
+      assert.equal(safetyMargin, slots - voters);
+      assert.equal(NX.probResult(slots, voters + safetyMargin).prob, 1);
+      const next = NX.probResult(slots, voters + safetyMargin + 1);
+      assert.ok(next.prob < 1);
+      assert.equal(next.safetyMargin, null);
+    }
+  }
+  assert.match(NX.marginHtml(3), /再增加 4 人就要抽签.*可增3人/);
+  assert.match(NX.marginHtml(0), /再增加 1 人就要抽签.*临界/);
+  assert.equal(NX.marginHtml(null), '');
+  assert.equal(NX.probResult(0, 0).safetyMargin, null);
+  assert.equal(NX.probResult(-5, 6).safetyMargin, null);
+  assert.equal(NX.probResult(199, 200).percentLabel, '99.5%');
+  assert.equal(NX.probResult(4999, 5000).percentLabel, '>99.9%');
+});
+
+test('margins use the correct cascade and do not subtract unrelated PE choices', () => {
+  const NX = loadNX();
+  const c = makeCourse({ volCapacity: 80, volRequired: '20,10,5', volElective: '8,7,5',
+    volOptional: '(5)6,4,10', volSports: '50,27,3' });
+  const expected = { bx: [60, 50, 45], xx: [37, 30, 25], rx: [14, 10, 0], ty: [30, 3, 0] };
+  for (const [flag, margins] of Object.entries(expected)) {
+    assert.deepEqual([1, 2, 3].map(rank => NX.calcProb(c, flag, rank).safetyMargin), margins);
+  }
+  assert.equal(NX.calcProb(c, 'rx', 0).safetyMargin, 20);
+  assert.equal(NX.calcProb(c, 'ty', 2).ratioLabel, '27/30');
+  assert.match(NX.fullProbGrid(c, 'rx', 0), /任选优先志愿：.*可增20人/);
+});
+
+test('a simulated move counts the student once and never mutates published counts', () => {
+  const NX = loadNX();
+  const c = makeCourse({ volCapacity: 20, volRequired: '10,8,5', volOptional: '(2)1,1,1' });
+  assert.equal(NX.calcProb(c, 'bx', 2, 2).safetyMargin, 2);
+  assert.equal(NX.calcProb(c, 'bx', 2, 1).safetyMargin, 2);
+  assert.equal(NX.calcProb(c, 'bx', 2, 3).safetyMargin, 1);
+  assert.equal(c.volRequired, '10,8,5');
+  c.volRequired = '0,0,0';
+  assert.equal(NX.calcProb(c, 'rx', 1, 0).safetyMargin, 17);
+  assert.equal(NX.calcProb(c, 'rx', 0, 3).safetyMargin, 17);
+  assert.equal(c.volOptional, '(2)1,1,1');
+});
+
+test('unreported levels, missing capacity and unknown ranks never show a safety margin', () => {
+  const NX = loadNX();
+  const c = makeCourse({ volRequired: '13', volSports: '10,9', volOptional: '(4)', volElective: '' });
+  for (const [flag, rank] of [['bx', 1], ['bx', 2], ['ty', 1], ['rx', 3], ['xx', 2], ['bx', null]]) {
+    for (const from of [undefined, null, 3]) {
+      const p = NX.calcProb(c, flag, rank, from);
+      assert.equal(p.prob, -1);
+      assert.equal(p.safetyMargin, null);
+    }
+  }
+  assert.equal(NX.calcProb(c, 'bx', 3).safetyMargin, 87);
+  assert.equal(NX.calcProb(c, 'ty', 2).safetyMargin, 90);
+  assert.equal(NX.calcProb({ ...c, capacity: 0, volCapacity: 0 }, 'bx', 3).safetyMargin, null);
+});
+
+test('preview, board, card and draft show the same margin and hide it in the queue phase', () => {
+  const NX = loadNX();
+  const c = makeCourse({ selected: true, typeCode: 'ty', attr: '体育', time: '1-1(全周)',
+    flag: 'ty', zy: 2, volCapacity: 80, volSports: '50,27,3' });
+  const tt = { querySelector: () => null, querySelectorAll: () => [] };
+  const board = { dataset: {}, addEventListener() {}, querySelector: () => null };
+  Object.assign(NX.state, { allCourses: [c], rightTab: 'volunteer',
+    $: id => ({ 'nx-volunteer-list': board, 'nextthuxk-preview-tt': tt })[id] });
+  const card = () => NX.courseCardHtml(c, { stageSet: new Set(), candMap: new Map() });
+  NX.renderPreviewTT([c], '当前已选');
+  for (const html of [tt.innerHTML, board.innerHTML, card(), NX.stageProbHtml(c)]) {
+    assert.match(html, /再增加 4 人就要抽签/);
+    assert.match(html, /可增3人/);
+  }
+  assert.match(board.innerHTML, /is-current[^>]+再增加 4 人就要抽签/);
+  assert.match(card(), /nx-card-inline-prob.*可增3人/);
+  c.volSports = '50,30,3';
+  NX.renderPreviewTT([c], '当前已选');
+  assert.match(tt.innerHTML, /100%<small[^>]*is-tight.*临界/);
+  c.volSports = '50,31,3';
+  NX.renderPreviewTT([c], '当前已选');
+  assert.doesNotMatch(tt.innerHTML, /nx-safety-margin/);
+  NX.state.isQueuePhase = true;
+  c.volSports = '50,27,3';
+  NX.renderPreviewTT([c], '当前已选');
+  for (const html of [tt.innerHTML, board.innerHTML, card(), NX.stageProbHtml(c)]) {
+    assert.doesNotMatch(html, /nx-safety-margin|再增加/);
+  }
+});
+
+test('switching the course card rank replaces the previous margin', () => {
+  const NX = loadNX();
+  const c = makeCourse({ volCapacity: 20, volRequired: '17,3,1', attr: '必修' });
+  NX.state.allCourses = [c];
+  const inline = { style: {} };
+  const rank = { value: '1' };
+  const handlers = {};
+  NX.bindCardDelegation({ dataset: {}, addEventListener: (event, fn) => { handlers[event] = fn; } });
+  const card = { dataset: { code: c.code },
+    querySelector: sel => ({ '.nx-zy-select': rank, '.nx-card-inline-prob': inline })[sel] };
+  const change = () => handlers.change({ target: { dataset: { seq: c.seq }, closest: () => card,
+    classList: { contains: cls => cls === 'nx-zy-select' } } });
+  change();
+  assert.match(inline.innerHTML, /100%.*可增3人/);
+  rank.value = '2';
+  change();
+  assert.match(inline.innerHTML, /100%.*临界/);
+  rank.value = '3';
+  change();
+  assert.equal(inline.innerHTML, '0%');
+});

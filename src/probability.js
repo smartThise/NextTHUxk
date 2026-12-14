@@ -75,14 +75,15 @@ NX.parseVolArr = function (s) {
 NX.calcProb = function (course, flag, zy, currentZy) {
   const cap = parseInt(course.volCapacity || course.capacity || 0, 10) || 0;
   const rxV = NX.parseVolArr(course.volOptional);
-  const unavailable = { prob: -1, label: '无数据', color: '#8c8c86' };
+  const unavailable = { prob: -1, label: '无数据', color: '#8c8c86', safetyMargin: null };
   if (!cap || ![0, 1, 2, 3].includes(zy) || (zy === 0 && (flag !== 'rx' || !rxV?.priority))) return unavailable;
 
   // Published counts include the present choice. A move transfers one applicant
   // from the current rank to the target rank in the same track.
   const votesForTarget = vols => {
-    if (currentZy === undefined) return vols;
+    // 缺档补零只用于级联扣减，不能把未公布的档次标成 100%。
     if (zy > 0 && zy < vols.firstReportedLevel) return null;
+    if (currentZy === undefined) return vols;
     if (currentZy !== zy && (currentZy === 0 ? flag === 'rx' : [1, 2, 3].includes(currentZy))) {
       if (currentZy === 0) vols.priority = Math.max(0, vols.priority - 1);
       else vols[currentZy - 1] = Math.max(0, vols[currentZy - 1] - 1);
@@ -145,23 +146,38 @@ NX.calcProb = function (course, flag, zy, currentZy) {
 };
 
 NX.probResult = function (rem, applicants) {
-  if (!Number.isFinite(rem) || !Number.isFinite(applicants)) {
-    return { prob: -1, label: '无数据', percentLabel: '无数据', ratioLabel: '无数据', color: '#8c8c86' };
+  if (!Number.isSafeInteger(rem) || !Number.isSafeInteger(applicants) || applicants < 0) {
+    return { prob: -1, label: '无数据', percentLabel: '无数据', ratioLabel: '无数据', color: '#8c8c86', safetyMargin: null };
   }
-  const remShown = Math.max(0, Math.round(rem));
-  const applicantsShown = Math.max(0, Math.round(applicants));
   // 比例标签 = 人数/名额（「2/5」=2人抢5位；用户实锤：与占用条 已选/容量
   // 同向。旧版 剩余/人数「5/2」在卡片上和上面的 2/5 并排，读起来像搞反了）
-  if (rem <= 0) return { prob: 0, label: '0%', percentLabel: '0%', ratioLabel: applicantsShown + '/' + remShown, color: '#b42332' };
-  const prob = applicants === 0 ? 1 : Math.min(1, rem / applicants);
-  if (!Number.isFinite(prob)) return { prob: -1, label: '无数据', percentLabel: '无数据', ratioLabel: '无数据', color: '#8c8c86' };
+  const prob = rem <= 0 ? 0 : applicants === 0 ? 1 : Math.min(1, rem / applicants);
   let color;
   if (prob >= 0.8) color = '#137347';
   else if (prob >= 0.5) color = '#9a5b08';
   else color = '#b42332';
-  const percentLabel = Math.round(prob * 100) + '%';
-  const ratioLabel = applicantsShown + '/' + remShown;   // 人数/名额，见上
-  return { prob, label: percentLabel, percentLabel, ratioLabel, color };
+  // 高档人数不变时，恰好满额也仍为 100%，下一位同档报名者才会触发抽签。
+  const safetyMargin = prob === 1 ? rem - applicants : null;
+  // 199/200 等已超额的档次不能因整数四舍五入变成 100%。
+  const rounded = Math.round(prob * 100);
+  const percentLabel = prob < 1 && rounded === 100
+    ? (prob >= 0.9995 ? '>99.9%' : (prob * 100).toFixed(1) + '%')
+    : rounded + '%';
+  const ratioLabel = applicants + '/' + Math.max(0, rem);   // 人数/名额，见上
+  return { prob, label: percentLabel, percentLabel, ratioLabel, color, safetyMargin };
+};
+
+NX.marginHint = function (margin) {
+  if (!Number.isSafeInteger(margin) || margin < 0 || NX.state.isQueuePhase) return '';
+  return '容量和更高优先级人数不变时，同档再增加 ' + (margin + 1) + ' 人就要抽签。未计入统计的本人也算新增。';
+};
+
+NX.marginHtml = function (margin) {
+  const hint = NX.marginHint(margin);
+  if (!hint) return '';
+  const label = margin === 0 ? '临界' : '可增' + margin + '人';
+  return '<small class="nx-safety-margin' + (margin === 0 ? ' is-tight' : '') +
+    '" title="' + NX.esc(hint) + '">' + label + '</small>';
 };
 
 NX.flagName = function (flag) {
@@ -270,7 +286,7 @@ NX.currentProbLine = function (course, flag, zy) {
   const pillClass = p.prob >= 0 ? '' : ' nx-prob-pill-muted';
   const pillStyle = p.prob >= 0 ? 'style="background:' + p.bg + ';color:' + p.color + '"' : '';
   const detail = p.ratioLabel && p.ratioLabel !== '无数据' ? ' · ' + p.ratioLabel : '';
-  return '<div class="nx-prob-line nx-current-prob" data-code="' + esc(course.code) + '" data-seq="' + esc(course.seq || '0') + '" data-flag="' + esc(flag) + '" data-zy="' + esc(zy) + '"><span class="nx-prob-label">当前选法</span><span class="nx-prob-pill' + pillClass + '" ' + pillStyle + '>' + esc(p.flagLabel) + ' · ' + p.zy + '志愿 · ' + (p.percentLabel || p.label) + detail + '</span></div>';
+  return '<div class="nx-prob-line nx-current-prob" data-code="' + esc(course.code) + '" data-seq="' + esc(course.seq || '0') + '" data-flag="' + esc(flag) + '" data-zy="' + esc(zy) + '"><span class="nx-prob-label">当前选法</span><span class="nx-prob-pill' + pillClass + '" ' + pillStyle + '>' + esc(p.flagLabel) + ' · ' + p.zy + '志愿 · ' + NX.esc(p.percentLabel || p.label) + detail + NX.marginHtml(p.safetyMargin) + '</span></div>';
 };
 
 NX.fullProbGrid = function (courseOrAc, flag, zy) {
@@ -294,7 +310,7 @@ NX.fullProbGrid = function (courseOrAc, flag, zy) {
       if (pri > 0 || current) {
         const p = NX.calcProb(courseOrAc, 'rx', 0);
         const priCls = p.prob < 0 ? ' is-muted' : p.prob >= 0.8 ? ' is-hi' : p.prob >= 0.5 ? ' is-mid' : ' is-low';
-        priNote = '<div class="nx-pm-pri" title="按普通志愿提交后，符合条件的任选课由教务系统自动调整为优先志愿">任选优先志愿：<strong class="nx-pm-val' + priCls + '"' + (current ? ' aria-current="true"' : '') + '>' + p.label + (current ? mark : '') + '</strong>' + (p.ratioLabel && p.ratioLabel !== '无数据' ? ' <span>(' + p.ratioLabel + ')</span>' : '') + '</div>';
+        priNote = '<div class="nx-pm-pri" title="按普通志愿提交后，符合条件的任选课由教务系统自动调整为优先志愿">任选优先志愿：<strong class="nx-pm-val' + priCls + '"' + (current ? ' aria-current="true"' : '') + '>' + p.label + (current ? mark : '') + NX.marginHtml(p.safetyMargin) + '</strong>' + (p.ratioLabel && p.ratioLabel !== '无数据' ? ' <span>(' + p.ratioLabel + ')</span>' : '') + '</div>';
       }
     }
     cellsHtml.push('<span class="nx-pm-flag">' + NX.flagName(f) + '</span>');
@@ -304,7 +320,7 @@ NX.fullProbGrid = function (courseOrAc, flag, zy) {
       const title = p.prob >= 0 && p.ratioLabel ? (p.label + ' · ' + p.ratioLabel) : p.label;
       const current = f === flag && z === zy;
       const hint = current ? '当前 · ' + NX.flagName(f) + ' · 第' + z + '志愿 · ' + title : title;
-      cellsHtml.push('<span class="nx-pm-val' + toneCls + '" title="' + NX.esc(hint) + '"' + (current ? ' aria-current="true"' : '') + '>' + (p.prob >= 0 ? p.label : '—') + (current ? mark : '') + '</span>');
+      cellsHtml.push('<span class="nx-pm-val' + toneCls + '" title="' + NX.esc(hint) + '"' + (current ? ' aria-current="true"' : '') + '>' + (p.prob >= 0 ? p.label : '—') + (current ? mark : '') + NX.marginHtml(p.safetyMargin) + '</span>');
     }
   }
   return '<div class="nx-prob-matrix">' + cellsHtml.join('') + '</div>' + priNote;
